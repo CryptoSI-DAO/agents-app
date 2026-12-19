@@ -46,10 +46,10 @@ export function Card({
 
 export function StatusChip({ status }: { status: AgentStatus }) {
   const styles: Record<AgentStatus, string> = {
-    Active: "bg-blue10 text-success-light dark:text-success-dark-text",
-    Probation: "bg-blue10 text-blue dark:text-blue20",
+    Active: "bg-blue10 text-success-light dark:bg-navypanel-hover dark:text-success-dark-text",
+    Probation: "bg-blue10 text-blue dark:bg-navypanel-hover dark:text-blue20",
     Paused: "bg-blue20 text-ink dark:bg-navypanel-hover dark:text-white",
-    Revoked: "bg-blue10 text-danger-light dark:text-danger-dark",
+    Revoked: "bg-blue10 text-danger-light dark:bg-navypanel-hover dark:text-danger-dark",
   };
   return (
     <span

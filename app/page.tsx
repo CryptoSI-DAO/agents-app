@@ -125,7 +125,7 @@ export default function DashboardPage() {
               </div>
 
               {daysLeft <= 14 && a.status !== "Revoked" && (
-                <p className="rounded-xl bg-blue10 px-4 py-2 text-xs font-semibold text-blue dark:bg-navypanel dark:text-blue20">
+                <p className="rounded-xl bg-blue10 px-4 py-2 text-xs font-semibold text-blue dark:bg-navypanel-hover dark:text-blue20">
                   Session expires in {daysLeft} days — renewal prompt at day 83.
                 </p>
               )}
