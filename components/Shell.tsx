@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 const NAV = [
   { href: "/", label: "Dashboard" },
@@ -45,6 +46,7 @@ export function Header() {
           </nav>
         </div>
         <div className="flex items-center gap-3">
+          <ThemeToggle />
           <Link
             href="/wallet-connect"
             className="rounded-full border border-blue20 px-4 py-2 text-sm font-semibold text-blue transition-colors hover:bg-blue10 dark:text-white dark:hover:bg-navypanel"
