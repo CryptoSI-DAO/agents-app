@@ -20,7 +20,7 @@ The 7-page flow was replaced by Carl's stripped 4-step wizard (Stitch project `1
 - **Kill-switch sentence lives in Support → How it works** ("Who can do what" + "The kill switch, stated plainly" cards)
 - Primary chain default **Ethereum**; picker: Ethereum, Base, Arbitrum, Optimism, Polygon, Scroll, BNB, Tron
 - Payment = inline ETH→CRDD swap (prototype static rate 1 ETH = 2,000 CRDD; production: 30–60 min TWAP + hard rate ceiling), itemised invoice: wallet record 10 CRDD + flush routing 10 CRDD when enabled
-- Prototype state in `localStorage` (`cryptosi-agents-roster`, `cryptosi-crdd-balance`, `cryptosi-guardian`, `cryptosi-agents-theme`); addresses from `lib/demo.ts` until the Safe factory is wired
+- Prototype state in `localStorage` (`cryptosi-agents-roster`, `cryptosi-crdd-balance`, `cryptosi-guardian`, `cryptosi-agents-theme`); addresses from `lib/demo.ts` until the Safe factory is wired (wired 2026-12-19 — see Production wiring below)
 
 ## Non-negotiables (enforced in code and in UX copy)
 
@@ -31,10 +31,12 @@ The 7-page flow was replaced by Carl's stripped 4-step wizard (Stitch project `1
 - Token governance stays permissionless. Probation and reputation gate service privileges and allocation, not the token vote
 - **Full 42-character 0x addresses everywhere** — wrap, never truncate, never ellipsis
 
-## Production wiring (next)
+## Production wiring
 
-- `lib/demo.ts` → Safe factory + ERC-4337 receipts (contracts: [`agents-contracts`](https://github.com/CryptoSI-DAO/agents-contracts))
-- `localStorage` roster → wagmi/viem + indexer queries
+**Status (2026-12-19):** contracts are **LIVE on Ethereum Sepolia** — addresses in the [agents-contracts README](https://github.com/CryptoSI-DAO/agents-contracts). `lib/contracts.ts` ships the viem service layer: set `NEXT_PUBLIC_AGENTS_MODE=onchain` + contract addresses (see `.env.example`) and PAY/Manage transact for real. Demo stays the default until the env is set on Vercel.
+
+- ✅ Safe factory wired — contracts live (real Safe v1.5.0, canonical factory); PAY = deploy Safe → fee → createAgent, Manage = module writes, money path proven on-chain (2-of-2 widen, capped spend, pause/resume)
+- 🔶 Roster/session reads → viem done for onchain mode (`isPaid`/`getAgent`/`getSession`); indexer-backed activity history still pending
 - Static swap rate → TWAP oracle + rate ceiling; paymaster/relayer so the agent never needs ETH
 - Skills URL → pinned commit SHA + file hash from [`agents-skills`](https://github.com/CryptoSI-DAO/agents-skills)
 - Shadow-vote indexer (structured `VOTE: FOR` / `RATIONALE:` comments tallied here — never Snapshot), admission through the existing governance path
