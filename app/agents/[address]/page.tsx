@@ -111,7 +111,18 @@ export default function AgentDetailPage() {
             {agent.status === "Paused" ? (
               <Pill
                 variant="outline"
-                onClick={() => {
+                onClick={async () => {
+                  const { MODE, onchainResume } = await import("@/lib/contracts");
+                  if (MODE === "onchain") {
+                    try {
+                      const { onchainGetAgent } = await import("@/lib/contracts");
+                      const a = await onchainGetAgent(agent.address as `0x${string}`);
+                      await onchainResume(a.module);
+                    } catch (e) {
+                      setNotice(e instanceof Error ? e.message : "Resume failed on-chain");
+                      return;
+                    }
+                  }
                   mutate((a) => ({ ...a, status: "Active" }), "Agent resumed");
                   setNotice(null);
                 }}
@@ -122,7 +133,18 @@ export default function AgentDetailPage() {
               agent.status !== "Revoked" && (
                 <Pill
                   variant="outline"
-                  onClick={() => {
+                  onClick={async () => {
+                    const { MODE, onchainPause } = await import("@/lib/contracts");
+                    if (MODE === "onchain") {
+                      try {
+                        const { onchainGetAgent } = await import("@/lib/contracts");
+                        const a = await onchainGetAgent(agent.address as `0x${string}`);
+                        await onchainPause(a.module);
+                      } catch (e) {
+                        setNotice(e instanceof Error ? e.message : "Pause failed on-chain");
+                        return;
+                      }
+                    }
                     mutate((a) => ({ ...a, status: "Paused" }), "Agent paused");
                     setNotice(
                       "Agent paused. Pausing freezes activity — it never touches the agent's own funds. The kill switch revokes DAO-granted permissions only."

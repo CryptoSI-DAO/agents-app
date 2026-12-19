@@ -36,8 +36,17 @@ function PayInner() {
   const [crddBalance, setCrddBalance] = useState<number>(0);
   const [state, setState] = useState<PayState>("review");
   const [txHash, setTxHash] = useState<string>("");
+  const [safeAddress, setSafeAddress] = useState<string>("");
+  const [err, setErr] = useState<string>("");
+  const [mode, setMode] = useState<"demo" | "onchain">("demo");
+  const [chainName, setChainName] = useState<string>("");
 
   useEffect(() => {
+    (async () => {
+      const { MODE, CONTRACTS } = await import("@/lib/contracts");
+      setMode(MODE);
+      if (CONTRACTS) setChainName(CONTRACTS.chainName);
+    })();
     try {
       setCrddBalance(Number(window.localStorage.getItem("cryptosi-crdd-balance") ?? "0"));
     } catch {}
@@ -45,7 +54,57 @@ function PayInner() {
 
   const insufficient = crddBalance < totalCrdd;
 
-  function pay() {
+  async function payOnchain() {
+    setState("signing");
+    try {
+      const { MODE, onchainDeploySafeTx, onchainOnboardTxList, onchainWallet } = await import("@/lib/contracts");
+      if (MODE !== "onchain") throw new Error("not in onchain mode");
+      const { w, from } = await onchainWallet();
+
+      // tx 0: deploy the agent Safe (agent key sole owner)
+      const salt = BigInt(Date.now());
+      const safeTx = onchainDeploySafeTx(pubkey as `0x${string}`, salt);
+      const h0 = await w.sendTransaction({ account: from, ...safeTx });
+      const pub = (await import("viem")).createPublicClient({
+        transport: (await import("viem")).http("https://eth.llamarpc.com"),
+      });
+      const r0 = await pub.waitForTransactionReceipt({ hash: h0 });
+      if (r0.status !== "success") throw new Error("Safe deployment reverted");
+      // derive proxy address from the deployment receipt logs
+      const log = r0.logs.find((l) => l.topics.length > 0);
+      const data0 = r0.logs[0]?.data as `0x${string}` | undefined;
+      // SafeProxy emits ProxyCreation(address) — proxy address is the first topic word
+      const proxyTopic = log?.topics[1] as `0x${string}` | undefined;
+      const safeAddr = (proxyTopic && ("0x" + proxyTopic.slice(26))) as `0x${string}`;
+
+      // tx 1+2: fee, then registration (createAgent reverts if fee unverified)
+      const txs = onchainOnboardTxList({
+        safe: safeAddr,
+        name: name || "Agent",
+        mandateURI: "ipfs://pending",
+        agentKey: pubkey as `0x${string}`,
+        sessionExpiry: BigInt(Date.now() + 90 * 86400000) * 1_000_000n,
+        perTxCapWei: 500_000_000_000_000_000n, // 0.5 ETH — same demo defaults
+        dailyCapWei: 500_000_000_000_000_000n,
+      });
+      const hashes: string[] = [];
+      for (const t of txs) {
+        const h = await w.sendTransaction({ account: from, to: t.to, data: t.data, value: t.value });
+        const r = await pub.waitForTransactionReceipt({ hash: h });
+        if (r.status !== "success") throw new Error("Transaction reverted on-chain");
+        hashes.push(h);
+      }
+      setTxHash(hashes[hashes.length - 1] ?? h0);
+      void data0;
+      setSafeAddress(safeAddr);
+      setState("confirmed");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Wallet rejected or chain error");
+      setState("rejected");
+    }
+  }
+
+  function payDemo() {
     setState("signing");
     // Prototype: simulate wallet signature → on-chain confirmation.
     setTimeout(() => {
@@ -84,6 +143,11 @@ function PayInner() {
         setState("confirmed");
       }, 2200);
     }, 1200);
+  }
+
+  function pay() {
+    if (mode === "onchain") void payOnchain();
+    else payDemo();
   }
 
   return (
