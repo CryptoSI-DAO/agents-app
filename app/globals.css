@@ -1,0 +1,44 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  /* Brand Guide v1 — locked 12 Dec 2026 */
+  --color-blue: #0062b1;
+  --color-blue-hover: #004884;
+  --color-navy: #071628;
+  --color-blue10: #e6f0f8;
+  --color-blue20: #cce0f1;
+  --color-ink: #0b1f33;
+  --color-navypanel: #0e1c2e;
+  --color-navypanel-hover: #1a314f;
+  --color-danger-light: #ba1a1a;
+  --color-danger-dark: #ff897d;
+  --color-success-light: #137333;
+  --color-success-dark: #1b873f;
+  --color-success-dark-text: #6dd58c;
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-sourcecode), ui-monospace, monospace;
+
+  --radius-card: 16px;
+  --radius-cardlg: 20px;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: #ffffff;
+  color: var(--color-ink);
+}
+.dark body {
+  background: var(--color-navy);
+  color: #ffffff;
+}
+
+::selection {
+  background: var(--color-blue20);
+  color: var(--color-ink);
+}

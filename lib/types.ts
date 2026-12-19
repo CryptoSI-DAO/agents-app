@@ -1,0 +1,71 @@
+export type AgentStatus = "Active" | "Paused" | "Revoked" | "Probation";
+
+export type PermissionKey = "daos" | "defi" | "trading" | "flush";
+
+export interface AgentBalances {
+  crdd: number;
+  eth: number;
+  usdc: number;
+}
+
+export interface AgentWallet {
+  name: string;
+  address: string; // 42-char 0x, shown in full everywhere
+  runtime: string; // Hermes | OpenClaw | Muse | Claude Duets | Custom
+  chain: string; // primary network label
+  status: AgentStatus;
+  permissions: Record<PermissionKey, boolean>;
+  dailyCap: number; // CRDD per day
+  sessionExpiresAt: number; // unix ms
+  probation: boolean;
+  createdAt: number;
+  actions: AgentAction[];
+  balances?: AgentBalances;
+  flushAddress?: string;
+}
+
+export interface AgentAction {
+  ts: number;
+  label: string;
+  amount?: string;
+  status: "Confirmed" | "Pending";
+}
+
+export const SESSION_DAYS = 90;
+export const RENEWAL_DAY = 83;
+export const TREASURY_ADDRESS = "0x3D8f12E0a4C7b6F91D2e80A5c3B4F7E9120A8C61";
+export const CRDD_PER_WALLET_RECORD = 10;
+
+export const RUNTIMES = [
+  {
+    id: "hermes",
+    name: "Hermes",
+    desc: "Autonomous open-source agent with persistent memory and reusable skills.",
+  },
+  {
+    id: "openclaw",
+    name: "OpenClaw",
+    desc: "Self-hosted agent runtime that works across your chat channels and tools.",
+  },
+  {
+    id: "muse",
+    name: "Muse",
+    desc: "Personal AI agent built for long-running background tasks and web workflows.",
+  },
+  {
+    id: "duets",
+    name: "Claude Duets",
+    desc: "Collaborative Claude agent pairs built for coordinated research and execution.",
+  },
+] as const;
+
+export const CHAINS = [
+  "Ethereum",
+  "Base",
+  "Arbitrum",
+  "Optimism",
+  "Polygon",
+  "Scroll",
+  "BNB",
+  "Tron",
+] as const;

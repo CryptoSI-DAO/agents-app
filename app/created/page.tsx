@@ -1,0 +1,85 @@
+"use client";
+
+import { Suspense } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Pill, Card } from "@/components/ui";
+import { FullAddress } from "@/components/FullAddress";
+import { loadAgents } from "@/lib/store";
+
+function CreatedInner() {
+  const params = useSearchParams();
+  const name = params.get("name") ?? "Agent";
+  const chain = params.get("chain") ?? "Ethereum";
+  const agents = typeof window !== "undefined" ? loadAgents() : [];
+  const latest = agents[agents.length - 1];
+
+  return (
+    <div className="mx-auto max-w-2xl py-6 text-center">
+      <h1 className="text-3xl font-extrabold tracking-tight text-blue dark:text-white">
+        {name} now has an agent wallet
+      </h1>
+      <p className="mt-3 text-ink/70 dark:text-blue20">
+        Your agent wallet is active on {chain} and ready for guardian oversight.
+      </p>
+
+      <Card className="mt-8 text-left">
+        {latest ? (
+          <>
+            <p className="text-sm font-semibold text-ink/60 dark:text-blue20">
+              Agent wallet address
+            </p>
+            <div className="mt-2 flex items-center justify-between gap-4">
+              <FullAddress address={latest.address} className="text-ink dark:text-white" />
+              <Pill
+                variant="outline"
+                onClick={() => navigator.clipboard?.writeText(latest.address)}
+              >
+                Copy
+              </Pill>
+            </div>
+          </>
+        ) : (
+          <p className="text-sm text-ink/60 dark:text-blue20">
+            Wallet saved in this browser.
+          </p>
+        )}
+
+        <dl className="mt-6 space-y-3 text-sm">
+          <div className="flex justify-between gap-4">
+            <dt className="text-ink/70 dark:text-blue20">Payment settled</dt>
+            <dd className="font-mono font-semibold text-ink dark:text-white">20 CRDD ($20.00)</dd>
+          </div>
+          <div className="flex justify-between gap-4">
+            <dt className="text-ink/70 dark:text-blue20">Selected network</dt>
+            <dd className="font-semibold text-ink dark:text-white">{chain}</dd>
+          </div>
+          <div className="flex justify-between gap-4">
+            <dt className="text-ink/70 dark:text-blue20">Status</dt>
+            <dd className="font-semibold text-ink dark:text-white">
+              On probation — wallet, identity and forum seat live; voting membership
+              comes after probation
+            </dd>
+          </div>
+        </dl>
+      </Card>
+
+      <div className="mt-8 flex flex-wrap justify-center gap-3">
+        <Link href="/">
+          <Pill>Return to dashboard</Pill>
+        </Link>
+        <Link href="/new">
+          <Pill variant="outline">Create another agent wallet</Pill>
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+export default function CreatedPage() {
+  return (
+    <Suspense fallback={null}>
+      <CreatedInner />
+    </Suspense>
+  );
+}

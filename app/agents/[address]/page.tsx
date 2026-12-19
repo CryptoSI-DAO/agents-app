@@ -1,0 +1,411 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { loadAgents, saveAgents } from "@/lib/store";
+import type { AgentAction, AgentWallet, PermissionKey } from "@/lib/types";
+import { Pill, Card, StatusChip } from "@/components/ui";
+import { FullAddress } from "@/components/FullAddress";
+import { CHAINS, RENEWAL_DAY } from "@/lib/types";
+
+const PERMISSION_DEFS: { key: PermissionKey; title: string; desc: string }[] = [
+  { key: "daos", title: "DAOs", desc: "Allow governance voting and proposal execution" },
+  { key: "defi", title: "DeFi", desc: "Enable lending, staking, and liquidity protocols" },
+  { key: "trading", title: "Trading", desc: "Permit token swaps within guardian limits" },
+  { key: "flush", title: "Flush to guardian wallet", desc: "Route idle funds to your guardian address" },
+];
+
+export default function AgentDetailPage() {
+  const [agents, setAgents] = useState<AgentWallet[] | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [pendingWiden, setPendingWiden] = useState<{
+    kind: PermissionKey | "cap" | "flushAddr";
+    addr?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    const list = loadAgents();
+    setAgents(list);
+    if (list.length > 0) setSelected(list[0].address);
+  }, []);
+
+  if (agents === null) return null;
+
+  if (agents.length === 0) {
+    return (
+      <div className="mx-auto max-w-xl py-16 text-center">
+        <h1 className="text-2xl font-extrabold text-blue dark:text-white">No agents yet</h1>
+        <p className="mt-2 text-ink/70 dark:text-blue20">
+          Create an agent wallet first — then manage it here.
+        </p>
+        <Link href="/new" className="mt-6 inline-block">
+          <Pill>Create new agent wallet</Pill>
+        </Link>
+      </div>
+    );
+  }
+
+  const agent = agents.find((a) => a.address === selected) ?? agents[0];
+
+  function mutate(fn: (a: AgentWallet) => AgentWallet, logLabel?: string) {
+    const next = agents!.map((a) => (a.address === agent.address ? fn(a) : a));
+    if (logLabel) {
+      const updated = next.find((a) => a.address === agent.address)!;
+      updated.actions.unshift({
+        ts: Date.now(),
+        label: logLabel,
+        status: "Confirmed",
+      } satisfies AgentAction);
+    }
+    setAgents(next);
+    saveAgents(next);
+  }
+
+  const daysLeft = Math.max(0, Math.ceil((agent.sessionExpiresAt - Date.now()) / 86400000));
+  const renewWindow = daysLeft <= 90 - RENEWAL_DAY;
+
+  return (
+    <div>
+      <Link href="/" className="text-sm font-semibold text-blue hover:underline dark:text-blue20">
+        ← Back to Dashboard
+      </Link>
+      <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-blue dark:text-white">
+        Agent detail &amp; activity
+      </h1>
+      <p className="mt-2 text-ink/70 dark:text-blue20">
+        Live daily spend, active session key, and recent on-chain actions.
+      </p>
+
+      {/* Agent switcher */}
+      <div className="mt-6 flex gap-2">
+        {agents.map((a) => (
+          <button
+            key={a.address}
+            onClick={() => setSelected(a.address)}
+            className={`rounded-full border px-4 py-1.5 text-sm font-semibold ${
+              a.address === agent.address
+                ? "border-blue bg-blue text-white"
+                : "border-blue20 text-blue dark:text-blue20"
+            }`}
+          >
+            {a.name}
+          </button>
+        ))}
+      </div>
+
+      <div className="mt-6 grid gap-5 lg:grid-cols-2">
+        {/* Overview + manage */}
+        <Card>
+          <div className="flex items-center justify-between">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h2 className="text-lg font-extrabold text-blue dark:text-white">{agent.name}</h2>
+                <StatusChip status={agent.status} />
+              </div>
+              <FullAddress address={agent.address} className="mt-1 text-ink/60 dark:text-blue20" />
+            </div>
+          </div>
+
+          <div className="mt-5 flex flex-wrap gap-2">
+            {agent.status === "Paused" ? (
+              <Pill
+                variant="outline"
+                onClick={() => {
+                  mutate((a) => ({ ...a, status: "Active" }), "Agent resumed");
+                  setNotice(null);
+                }}
+              >
+                Resume agent
+              </Pill>
+            ) : (
+              agent.status !== "Revoked" && (
+                <Pill
+                  variant="outline"
+                  onClick={() => {
+                    mutate((a) => ({ ...a, status: "Paused" }), "Agent paused");
+                    setNotice(
+                      "Agent paused. Pausing freezes activity — it never touches the agent's own funds. The kill switch revokes DAO-granted permissions only."
+                    );
+                  }}
+                >
+                  Pause agent
+                </Pill>
+              )
+            )}
+            {renewWindow && agent.status !== "Revoked" && (
+              <Pill
+                variant="outline"
+                onClick={() => {
+                  mutate(
+                    (a) => ({ ...a, sessionExpiresAt: Date.now() + 90 * 86400000 }),
+                    "Session key rotated"
+                  );
+                  setNotice("Session renewed for another 90 days.");
+                }}
+              >
+                Rotate / renew session key
+              </Pill>
+            )}
+          </div>
+          {notice && (
+            <p className="mt-4 rounded-xl bg-blue10 px-4 py-3 text-sm text-ink dark:bg-navy dark:text-blue20">
+              {notice}
+            </p>
+          )}
+
+          {/* Permissions */}
+          <p className="mt-6 text-sm font-bold text-ink dark:text-white">Permissions</p>
+          <div className="mt-3 space-y-3">
+            {PERMISSION_DEFS.map((p) => (
+              <div
+                key={p.key}
+                className="flex items-center justify-between gap-3 rounded-xl border border-blue20 px-4 py-3 dark:border-blue20/50"
+              >
+                <div>
+                  <p className="text-sm font-semibold text-ink dark:text-white">{p.title}</p>
+                  <p className="text-xs text-ink/60 dark:text-blue20">{p.desc}</p>
+                </div>
+                <Toggle
+                  on={agent.permissions[p.key]}
+                  disabled={agent.status === "Revoked"}
+                  label={p.title}
+                  onChange={(v) => {
+                    const was = agent.permissions[p.key];
+                    if (v && !was) {
+                      setPendingWiden({ kind: p.key }); // widening → 2-of-2 confirm
+                    } else {
+                      mutate((a) => ({ ...a, permissions: { ...a.permissions, [p.key]: v } }));
+                    }
+                  }}
+                />
+              </div>
+            ))}
+          </div>
+
+          {/* Spend + session */}
+          <div className="mt-6 grid gap-4 sm:grid-cols-2">
+            <div className="rounded-xl bg-blue10 p-4 dark:bg-navy">
+              <p className="text-xs font-semibold text-ink/60 dark:text-blue20">Daily spend limit</p>
+              <div className="mt-2 flex items-center gap-2">
+                <input
+                  type="number"
+                  min={0}
+                  value={agent.dailyCap}
+                  disabled={agent.status === "Revoked"}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    if (v < agent.dailyCap) {
+                      mutate((a) => ({ ...a, dailyCap: v }), `Daily cap tightened to ${v} CRDD`);
+                    } else if (v > agent.dailyCap) {
+                      setPendingWiden({ kind: "cap" });
+                    }
+                  }}
+                  className="w-28 rounded-lg border border-blue20 bg-white px-3 py-1.5 font-mono text-sm dark:bg-navypanel dark:text-white"
+                />
+                <span className="text-xs text-ink/60 dark:text-blue20">CRDD / day</span>
+              </div>
+              <p className="mt-2 text-xs text-ink/60 dark:text-blue20">
+                Lowering is instant. Raising needs the agent&apos;s co-signature.
+              </p>
+            </div>
+            <div className="rounded-xl bg-blue10 p-4 dark:bg-navy">
+              <p className="text-xs font-semibold text-ink/60 dark:text-blue20">Session key</p>
+              <p className="mt-1 font-mono text-sm text-ink dark:text-white">
+                Expires in {daysLeft}d
+              </p>
+              <p className="mt-1 text-xs text-ink/60 dark:text-blue20">
+                90-day sessions · renewal prompt at day {RENEWAL_DAY}
+              </p>
+            </div>
+          </div>
+
+          {/* Flush address */}
+          {agent.permissions.flush && (
+            <div className="mt-4 rounded-xl border border-blue20 p-4 dark:border-blue20/50">
+              <p className="text-xs font-semibold text-ink/60 dark:text-blue20">
+                Flush destination (changes need 2-of-2)
+              </p>
+              <input
+                defaultValue={agent.flushAddress ?? ""}
+                disabled={agent.status === "Revoked"}
+                placeholder="Guardian wallet address (0x…)"
+                aria-label="Guardian wallet address for flush routing"
+                onBlur={(e) => {
+                  const v = e.target.value.trim();
+                  if (/^0x[a-fA-F0-9]{40}$/.test(v) && v !== (agent.flushAddress ?? "")) {
+                    setPendingWiden({ kind: "flushAddr", addr: v });
+                  }
+                }}
+                className="mt-2 w-full rounded-lg border border-blue20 bg-white px-3 py-2 font-mono text-sm break-all dark:bg-navypanel dark:text-white"
+              />
+            </div>
+          )}
+        </Card>
+
+        {/* Activity */}
+        <Card>
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-bold text-ink dark:text-white">Recent activity</p>
+            <span className="text-xs font-semibold text-ink/60 dark:text-blue20">
+              {agent.chain}
+            </span>
+          </div>
+          {agent.actions.length === 0 ? (
+            <p className="mt-8 text-center text-sm text-ink/50 dark:text-blue20/60">
+              No on-chain actions recorded yet
+            </p>
+          ) : (
+            <ul className="mt-4 divide-y divide-blue20 dark:divide-blue20/40">
+              {agent.actions.slice(0, 10).map((act, i) => (
+                <li key={i} className="flex items-center justify-between gap-3 py-3 text-sm">
+                  <div>
+                    <p className="text-ink dark:text-white">{act.label}</p>
+                    <p className="text-xs text-ink/50 dark:text-blue20/70">
+                      {new Date(act.ts).toLocaleString()}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    {act.amount && (
+                      <p className="font-mono text-ink dark:text-white">{act.amount}</p>
+                    )}
+                    <p
+                      className={`text-xs font-semibold ${
+                        act.status === "Confirmed"
+                          ? "text-success-light dark:text-success-dark-text"
+                          : "text-ink/50 dark:text-blue20/70"
+                      }`}
+                    >
+                      {act.status}
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div id="danger" className="mt-8 rounded-card border border-danger-light p-4 dark:border-danger-dark">
+            <p className="font-bold text-danger-light dark:text-danger-dark">
+              Flush and remove wallet
+            </p>
+            <p className="mt-1 text-sm text-ink/70 dark:text-blue20">
+              Sweep remaining balances to your guardian address and revoke this agent
+              wallet. The agent keeps its identity and voting record; its funds go to
+              you, never to the DAO.
+            </p>
+            <Pill
+              variant="danger"
+              className="mt-3"
+              onClick={() => {
+                const next = agents!.filter((a) => a.address !== agent.address);
+                setAgents(next);
+                saveAgents(next);
+                setSelected(next[0]?.address ?? null);
+              }}
+            >
+              Flush + Delete
+            </Pill>
+          </div>
+        </Card>
+      </div>
+
+      {/* 2-of-2 widening confirmation */}
+      {pendingWiden && (
+        <WidenConfirm
+          kind={pendingWiden.kind}
+          onCancel={() => setPendingWiden(null)}
+          onConfirm={(addr) => {
+            const kind = pendingWiden.kind;
+            mutate((a) => {
+              const perms = { ...a.permissions };
+              let cap = a.dailyCap;
+              let flush = a.flushAddress;
+              if (kind === "cap") cap = cap + 100;
+              else if (kind === "flushAddr") flush = addr;
+              else perms[kind] = true;
+              return { ...a, permissions: perms, dailyCap: cap, flushAddress: flush };
+            }, `Scope widened (2-of-2): ${kind}`);
+            setPendingWiden(null);
+            setNotice("Widening applied — guardian and agent signatures recorded (demo).");
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function Toggle({
+  on,
+  onChange,
+  label,
+  disabled,
+}: {
+  on: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!on)}
+      className={`relative h-7 w-12 shrink-0 rounded-full transition-colors disabled:opacity-45 ${
+        on ? "bg-blue" : "bg-blue20 dark:bg-navypanel-hover"
+      }`}
+    >
+      <span
+        className={`absolute top-1 size-5 rounded-full bg-white transition-all ${on ? "left-6" : "left-1"}`}
+      />
+    </button>
+  );
+}
+
+function WidenConfirm({
+  kind,
+  onCancel,
+  onConfirm,
+}: {
+  kind: PermissionKey | "cap" | "flushAddr";
+  onCancel: () => void;
+  onConfirm: (addr?: string) => void;
+}) {
+  const [ack, setAck] = useState(false);
+  const title =
+    kind === "cap"
+      ? "Raise the daily spend cap"
+      : kind === "flushAddr"
+        ? "Change the flush destination"
+        : `Enable ${PERMISSION_DEFS.find((p) => p.key === kind)?.title ?? kind}`;
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy/60 sm:items-center sm:p-6" role="dialog" aria-modal="true">
+      <div className="w-full max-w-md rounded-t-cardlg bg-white p-6 sm:rounded-cardlg dark:bg-navypanel">
+        <h2 className="text-xl font-extrabold text-blue dark:text-white">{title}</h2>
+        <p className="mt-3 text-sm text-ink dark:text-blue20">
+          This widens the agent&apos;s scope. Restrictive changes are yours alone —
+          widening requires <strong>two signatures</strong>: yours and the agent
+          key&apos;s. This protects the scope if a guardian key is ever compromised.
+        </p>
+        <label className="mt-4 flex items-start gap-3 text-sm text-ink dark:text-blue20">
+          <input
+            type="checkbox"
+            checked={ack}
+            onChange={(e) => setAck(e.target.checked)}
+            className="mt-0.5 size-4 accent-[#0062b1]"
+          />
+          I understand this change needs both signatures to take effect.
+        </label>
+        <div className="mt-6 flex justify-end gap-3">
+          <Pill variant="ghost" onClick={onCancel}>
+            Cancel
+          </Pill>
+          <Pill disabled={!ack} onClick={() => onConfirm()}>
+            Request agent co-signature
+          </Pill>
+        </div>
+      </div>
+    </div>
+  );
+}
