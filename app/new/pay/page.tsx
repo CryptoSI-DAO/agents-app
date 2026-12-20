@@ -3,6 +3,8 @@
 import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { useAccount, useChainId } from "wagmi";
+import { sepolia } from "wagmi/chains";
 import { agentAddressFromPubkey } from "@/lib/agentKey";
 import { CRDD_PER_WALLET_RECORD, TREASURY_ADDRESS, type PermissionKey } from "@/lib/types";
 import { Pill, Card } from "@/components/ui";
@@ -17,6 +19,8 @@ type PayState = "review" | "signing" | "pending" | "confirmed" | "rejected";
 
 function PayInner() {
   const params = useSearchParams();
+  const { address: payerAddress, isConnected } = useAccount();
+  const chainId = useChainId();
   const runtime = params.get("runtime") ?? "hermes";
   const pubkey = params.get("key") ?? "";
   // The agent's ACCOUNT ADDRESS, derived from its public key. The 66/130-char
@@ -51,14 +55,22 @@ function PayInner() {
 
   useEffect(() => {
     (async () => {
-      const { MODE, CONTRACTS } = await import("@/lib/contracts");
+      const { MODE, CONTRACTS, onchainCrddBalance } = await import("@/lib/contracts");
       setMode(MODE);
       if (CONTRACTS) setChainName(CONTRACTS.chainName);
+      if (MODE === "onchain" && payerAddress) {
+        try {
+          // 18-dec CRDD; drop last 12 digits before Number() to stay in safe range
+          const bal = await onchainCrddBalance(payerAddress as `0x${string}`);
+          setCrddBalance(Number(bal / 10n ** 12n) / 1e6);
+        } catch {}
+      } else {
+        try {
+          setCrddBalance(Number(window.localStorage.getItem("cryptosi-crdd-balance") ?? "0"));
+        } catch {}
+      }
     })();
-    try {
-      setCrddBalance(Number(window.localStorage.getItem("cryptosi-crdd-balance") ?? "0"));
-    } catch {}
-  }, []);
+  }, [payerAddress]);
 
   const insufficient = crddBalance < totalCrdd;
 
@@ -86,9 +98,20 @@ function PayInner() {
       const proxyTopic = log?.topics[1] as `0x${string}` | undefined;
       const safeAddr = (proxyTopic && ("0x" + proxyTopic.slice(26))) as `0x${string}`;
 
-      // tx 1+2: fee, then registration (createAgent reverts if fee unverified)
+      // tx 1+2: approve + payInCRDD fee, then registration (createAgent
+      // reverts if fee unverified). Amount = live feeCrddAmount() read.
+      const amount = await (await import("@/lib/contracts")).onchainFeeCrdd();
+      const crdd = await (await import("@/lib/contracts")).onchainCrddToken();
+      const bal = await (await import("@/lib/contracts")).onchainCrddBalance(from);
+      if (bal < amount) {
+        throw new Error(
+          `Guardian wallet needs ${(Number(amount) / 1e18).toLocaleString()} CRDD — has ${(Number(bal) / 1e18).toLocaleString()}. Use the Get CRDD flow first.`
+        );
+      }
       const txs = onchainOnboardTxList({
         safe: safeAddr,
+        crdd,
+        amount,
         name: name || "Agent",
         mandateURI: "ipfs://pending",
         agentKey: agentAddress,
@@ -175,8 +198,21 @@ function PayInner() {
       </h1>
 
       <Card className="mt-8">
-        <p className="text-sm font-semibold text-ink/60 dark:text-blue20">Swap</p>
-        <p className="mt-1 font-mono text-sm text-ink dark:text-white">1 ETH = 2,000 CRDD</p>
+        <p className="text-sm font-semibold text-ink/60 dark:text-blue20">
+          {mode === "onchain" ? "Fee — paid in CRDD you hold" : "Swap"}
+        </p>
+        {mode === "onchain" ? (
+          <p className="mt-1 font-mono text-sm text-ink dark:text-white">
+            {totalCrdd.toLocaleString()} CRDD (live feeCrddAmount read)
+          </p>
+        ) : (
+          <>
+            <p className="mt-1 font-mono text-sm text-ink dark:text-white">1 ETH = 2,000 CRDD</p>
+            <div className="mt-1 text-xs text-ink/60 dark:text-blue20/80">
+              Demo mode: balance is simulated. Onchain mode pays the real fee in CRDD.
+            </div>
+          </>
+        )}
 
         <div className="mt-5 grid gap-3 sm:grid-cols-2">
           <div className="rounded-card border border-blue20 p-4 dark:bg-navy">
@@ -225,9 +261,17 @@ function PayInner() {
 
         <div className="mt-6 flex flex-col items-stretch gap-3">
           {state === "review" && (
-            <Pill onClick={pay} disabled={insufficient || !agentAddress} className="w-full">
+            <Pill
+              onClick={pay}
+              disabled={insufficient || !agentAddress || (mode === "onchain" && (!isConnected || chainId !== sepolia.id))}
+              className="w-full"
+            >
               {!agentAddress
                 ? "Invalid agent public key — go back to Step 2"
+                : mode === "onchain" && !isConnected
+                ? "Connect your guardian wallet to pay"
+                : mode === "onchain" && chainId !== sepolia.id
+                ? `Switch wallet to ${sepolia.name} to pay`
                 : insufficient
                 ? `Insufficient CRDD — need ${totalCrdd}`
                 : "PAY"}

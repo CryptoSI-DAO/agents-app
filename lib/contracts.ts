@@ -13,7 +13,7 @@ import {
   type Address,
   type Chain,
 } from "viem";
-import { FEE_ROUTER_ABI, AGENT_REGISTRY_ABI, AGENT_SESSION_MODULE_ABI } from "./abis";
+import { FEE_ROUTER_ABI, AGENT_REGISTRY_ABI, AGENT_SESSION_MODULE_ABI, ERC20_ABI } from "./abis";
 
 export type ContractsConfig = {
   chainId: number;
@@ -45,6 +45,8 @@ export const CONTRACTS: ContractsConfig | null =
 
 // Anvil #1 as the default AMM router target for payInETH in dev;
 // production: real Uniswap V3 router + TWAP-checked rate.
+// NOTE (2026-12-20): payInETH is dev-only — the shipped testnet path is
+// payInCRDD (guardian holds CRDD, approve + pay, no router involved).
 export const SWAP_ROUTER = (env("NEXT_PUBLIC_SWAP_ROUTER") ?? "0x70997970C51812dc3A010C7d01b50e0d17dc79C8") as Address;
 
 export const ETH_FEE_WEI = parseEther("0.01"); // demo default; real quote comes from feeCrddAmount
@@ -86,6 +88,24 @@ export async function onchainFeeCrdd(): Promise<bigint> {
     address: CONTRACTS!.feeRouter,
     abi: FEE_ROUTER_ABI,
     functionName: "feeCrddAmount",
+  })) as bigint;
+}
+
+export async function onchainCrddToken(): Promise<Address> {
+  return (await publicClient().readContract({
+    address: CONTRACTS!.feeRouter,
+    abi: FEE_ROUTER_ABI,
+    functionName: "crdd",
+  })) as Address;
+}
+
+export async function onchainCrddBalance(owner: Address): Promise<bigint> {
+  const crdd = await onchainCrddToken();
+  return (await publicClient().readContract({
+    address: crdd,
+    abi: ERC20_ABI,
+    functionName: "balanceOf",
+    args: [owner],
   })) as bigint;
 }
 
@@ -205,15 +225,20 @@ export function onchainDeploySafeTx(agentKey: Address, saltNonce: bigint) {
 }
 
 /**
- * Guardian onboarding = TWO txs sent from the guardian wallet, in order:
- *   1. payInETH(router, safe) — fee swaps ETH→CRDD into the treasury
- *   2. createAgent(safe, name, mandate, agentKey, expiry, caps) — reverts
- *      unless (1) verified. Returns the deployed AgentSessionModule.
+ * Guardian onboarding = tx sequence sent from the guardian wallet, in order:
+ *   1. crdd.approve(feeRouter, amount) — only when allowance < amount
+ *   2. payInCRDD(router, safe, amount) — swaps nothing; guardian pays the fee
+ *      in CRDD it already holds (testnet mint / production Get CRDD flow)
+ *   3. createAgent(safe, name, mandate, agentKey, expiry, caps) — reverts
+ *      unless (2) verified. Returns the deployed AgentSessionModule.
  * The agent-signed enableModule step is NOT here: the agent runtime does it
  * against its own Safe (see DeployTestnetFlow step 4 in agents-contracts).
+ * Amount resolution: pass amount = feeCrddAmount() read live via onchainFeeCrdd().
  */
 export function onchainOnboardTxList(opts: {
   safe: Address;
+  crdd: Address;
+  amount: bigint;
   name: string;
   mandateURI: string;
   agentKey: Address;
@@ -224,12 +249,21 @@ export function onchainOnboardTxList(opts: {
   if (!CONTRACTS) throw new Error("onchain mode not configured");
   return [
     {
+      to: opts.crdd,
+      value: 0n,
+      data: encodeFunctionData({
+        abi: ERC20_ABI,
+        functionName: "approve",
+        args: [CONTRACTS!.feeRouter, opts.amount],
+      }),
+    },
+    {
       to: CONTRACTS!.feeRouter,
-      value: ETH_FEE_WEI,
+      value: 0n,
       data: encodeFunctionData({
         abi: FEE_ROUTER_ABI,
-        functionName: "payInETH",
-        args: [SWAP_ROUTER, opts.safe],
+        functionName: "payInCRDD",
+        args: [opts.safe, opts.amount],
       }),
     },
     {
