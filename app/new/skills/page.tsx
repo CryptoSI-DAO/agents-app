@@ -5,7 +5,11 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Pill, Card } from "@/components/ui";
 
-const SKILLS_URL = "https://agents.cryptosidao.org/skills/wallet-safety";
+// Immutable skill pin: full commit SHA + sha256 (see CryptoSI-DAO/agent-skills manifest.json).
+// Update BOTH constants together on a new skill version — new commit, new hash, new link.
+const SKILLS_SHA = "5d3e83b9a45a2fce69d2f8e3e668bdfad0bd1e41";
+const SKILLS_URL = `https://raw.githubusercontent.com/CryptoSI-DAO/agent-skills/${SKILLS_SHA}/skills/wallet-safety.md`;
+const SKILLS_SHA256 = "ca06016ad4dfd66ae63000d01dea3f91e9f5e5d2d43eab0bef2b4c2b66796b42";
 
 function SkillsInner() {
   const params = useSearchParams();
@@ -50,8 +54,21 @@ function SkillsInner() {
             {copied ? "Copied ✓" : "Copy link"}
           </Pill>
         </div>
+        <div className="mt-3 rounded-xl bg-blue10 p-3 dark:bg-navy">
+          <p className="text-xs text-ink/60 dark:text-blue20/80">
+            Pinned to commit{" "}
+            <code className="font-mono">{SKILLS_SHA.slice(0, 12)}…</code> · sha256{" "}
+            <code className="font-mono break-all">{SKILLS_SHA256.slice(0, 24)}…</code>
+          </p>
+          <p className="mt-1 text-xs text-ink/60 dark:text-blue20/80">
+            Verify after fetch:{" "}
+            <code className="font-mono">
+              sha256sum wallet-safety.md  # must equal manifest.json
+            </code>
+          </p>
+        </div>
         <p className="mt-3 text-xs text-ink/60 dark:text-blue20/80">
-          The skill is pinned to a commit SHA with a file hash — never a mutable branch.
+          The skill is pinned to a full commit SHA with a verified file hash — never a mutable branch.
         </p>
       </Card>
 
