@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 // Immutable skill pin — keep in sync with app/new/skills/page.tsx (SKILLS_SHA).
-const SKILLS_SHA = "5d3e83b9a45a2fce69d2f8e3e668bdfad0bd1e41";
+const SKILLS_SHA = "c1df88adde31b524aba6641d0fc3986a4ccd25db";
 
 const nextConfig: NextConfig = {
   async redirects() {

@@ -8,9 +8,9 @@ import { normalizeAgentPubkey } from "@/lib/agentKey";
 
 // Immutable skill pin: full commit SHA + sha256 (see CryptoSI-DAO/agent-skills manifest.json).
 // Update BOTH constants together on a new skill version — new commit, new hash, new link.
-const SKILLS_SHA = "5d3e83b9a45a2fce69d2f8e3e668bdfad0bd1e41";
+const SKILLS_SHA = "c1df88adde31b524aba6641d0fc3986a4ccd25db";
 const SKILLS_URL = `https://raw.githubusercontent.com/CryptoSI-DAO/agent-skills/${SKILLS_SHA}/skills/wallet-safety.md`;
-const SKILLS_SHA256 = "ca06016ad4dfd66ae63000d01dea3f91e9f5e5d2d43eab0bef2b4c2b66796b42";
+const SKILLS_SHA256 = "310831131dd4781fd618de33a8607f7bf600bd4dd0750e63f09ec25f7f456e9d";
 
 function SkillsInner() {
   const params = useSearchParams();
