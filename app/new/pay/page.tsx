@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { agentAddressFromPubkey } from "@/lib/agentKey";
 import { CRDD_PER_WALLET_RECORD, TREASURY_ADDRESS, type PermissionKey } from "@/lib/types";
 import { Pill, Card } from "@/components/ui";
 import { FullAddress } from "@/components/FullAddress";
@@ -18,6 +19,13 @@ function PayInner() {
   const params = useSearchParams();
   const runtime = params.get("runtime") ?? "hermes";
   const pubkey = params.get("key") ?? "";
+  // The agent's ACCOUNT ADDRESS, derived from its public key. The 66/130-char
+  // pubkey is NOT an address — the Safe owner slot and the registry take the
+  // derived address.
+  const agentAddress = useMemo(
+    () => agentAddressFromPubkey(pubkey) ?? ("" as `0x${string}` | ""),
+    [pubkey]
+  );
   const name = params.get("name") ?? "";
   const chain = params.get("chain") ?? "Ethereum";
   const perms = useMemo<Record<PermissionKey, boolean>>(() => {
@@ -59,11 +67,12 @@ function PayInner() {
     try {
       const { MODE, onchainDeploySafeTx, onchainOnboardTxList, onchainWallet } = await import("@/lib/contracts");
       if (MODE !== "onchain") throw new Error("not in onchain mode");
+      if (!agentAddress) throw new Error("Agent public key missing or invalid");
       const { w, from } = await onchainWallet();
 
       // tx 0: deploy the agent Safe (agent key sole owner)
       const salt = BigInt(Date.now());
-      const safeTx = onchainDeploySafeTx(pubkey as `0x${string}`, salt);
+      const safeTx = onchainDeploySafeTx(agentAddress, salt);
       const h0 = await w.sendTransaction({ account: from, ...safeTx });
       const pub = (await import("viem")).createPublicClient({
         transport: (await import("viem")).http("https://eth.llamarpc.com"),
@@ -82,7 +91,7 @@ function PayInner() {
         safe: safeAddr,
         name: name || "Agent",
         mandateURI: "ipfs://pending",
-        agentKey: pubkey as `0x${string}`,
+        agentKey: agentAddress,
         sessionExpiry: BigInt(Date.now() + 90 * 86400000) * 1_000_000n,
         perTxCapWei: 500_000_000_000_000_000n, // 0.5 ETH — same demo defaults
         dailyCapWei: 500_000_000_000_000_000n,
@@ -113,7 +122,9 @@ function PayInner() {
         "0x" + Array.from({ length: 64 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
       setTxHash(hash);
       setTimeout(() => {
-        const addr = randomAddress();
+        // Demo mode still binds the agent's REAL derived address (no random
+        // stub) so the roster and the eventual onchain upgrade agree.
+        const addr = agentAddress || randomAddress();
         const now = Date.now();
         const agent: AgentWallet = {
           name: name || "Agent",
@@ -188,6 +199,7 @@ function PayInner() {
           <p className="text-sm font-semibold text-ink dark:text-white">Invoice</p>
           <dl className="mt-3 space-y-2 text-sm">
             <Row label="Agent" value={name || "—"} />
+            <Row label="Agent address (from pubkey)" value={agentAddress || "— invalid key —"} />
             <Row label="Model selection" value="Free" />
             <Row label="DAOs" value={perms.daos ? "Free" : "—"} />
             <Row label="DeFi" value={perms.defi ? "Free" : "—"} />
@@ -213,8 +225,12 @@ function PayInner() {
 
         <div className="mt-6 flex flex-col items-stretch gap-3">
           {state === "review" && (
-            <Pill onClick={pay} disabled={insufficient} className="w-full">
-              {insufficient ? `Insufficient CRDD — need ${totalCrdd}` : "PAY"}
+            <Pill onClick={pay} disabled={insufficient || !agentAddress} className="w-full">
+              {!agentAddress
+                ? "Invalid agent public key — go back to Step 2"
+                : insufficient
+                ? `Insufficient CRDD — need ${totalCrdd}`
+                : "PAY"}
             </Pill>
           )}
           {state === "signing" && (

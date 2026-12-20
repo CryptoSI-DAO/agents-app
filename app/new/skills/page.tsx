@@ -4,6 +4,7 @@ import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Pill, Card } from "@/components/ui";
+import { normalizeAgentPubkey } from "@/lib/agentKey";
 
 // Immutable skill pin: full commit SHA + sha256 (see CryptoSI-DAO/agent-skills manifest.json).
 // Update BOTH constants together on a new skill version — new commit, new hash, new link.
@@ -18,7 +19,9 @@ function SkillsInner() {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const valid = /^0x[a-fA-F0-9]{66}$/.test(pubkey.trim()) || /^[a-fA-F0-9]{64}$/.test(pubkey.trim());
+  const raw = pubkey.trim();
+  // Accept 0x-prefixed (130) or bare (128) hex; normalize to viem canonical.
+  const normalized = normalizeAgentPubkey(raw);
 
   function copy() {
     navigator.clipboard?.writeText(SKILLS_URL).then(() => {
@@ -94,7 +97,7 @@ function SkillsInner() {
           placeholder="0x… (public key only)"
           className="mt-3 w-full rounded-xl border border-blue20 bg-white px-4 py-3 font-mono text-sm break-all text-ink outline-none focus:border-blue dark:bg-navypanel dark:text-white"
         />
-        {pubkey.trim() && !valid && (
+        {pubkey.trim() && !normalized && (
           <p className="mt-2 text-sm text-danger-light dark:text-danger-dark">
             That doesn&apos;t look like a valid public key. Check with your agent.
           </p>
@@ -103,12 +106,12 @@ function SkillsInner() {
 
       <div className="mt-8 flex justify-end">
         <Link
-          href={valid ? `/new/options?runtime=${runtime}&key=${encodeURIComponent(pubkey.trim())}` : "#"}
+          href={normalized ? `/new/options?runtime=${runtime}&key=${encodeURIComponent(normalized)}` : "#"}
         >
           <Pill
-            disabled={!valid}
+            disabled={!normalized}
             onClick={() => {
-              if (!valid) setError("Paste a valid public key to continue.");
+              if (!normalized) setError("Paste a valid public key to continue.");
             }}
           >
             Continue
