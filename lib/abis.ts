@@ -105,13 +105,19 @@ export const AGENT_REGISTRY_ABI = [
     stateMutability: "view",
     inputs: [{ name: "safe", type: "address" }],
     outputs: [
-      { name: "name", type: "string" },
-      { name: "mandateURI", type: "string" },
-      { name: "agentKey", type: "address" },
-      { name: "guardian", type: "address" },
-      { name: "module", type: "address" },
-      { name: "status", type: "uint8" }, // 0 None, 1 Probation, 2 Active, 3 Revoked
-      { name: "onboardedAt", type: "uint64" },
+      {
+        name: "agent",
+        type: "tuple",
+        components: [
+          { name: "name", type: "string" },
+          { name: "mandateURI", type: "string" },
+          { name: "agentKey", type: "address" },
+          { name: "guardian", type: "address" },
+          { name: "module", type: "address" },
+          { name: "status", type: "uint8" },
+          { name: "onboardedAt", type: "uint64" },
+        ],
+      },
     ],
   },
   {

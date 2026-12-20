@@ -119,13 +119,14 @@ export type OnchainAgent = {
 };
 
 export async function onchainGetAgent(safe: Address): Promise<OnchainAgent> {
-  const a = (await publicClient().readContract({
+  // Solidity named struct return → viem wraps it as { agent: {...} }
+  const r = (await publicClient().readContract({
     address: CONTRACTS!.registry,
     abi: AGENT_REGISTRY_ABI,
     functionName: "getAgent",
     args: [safe],
-  })) as unknown as OnchainAgent;
-  return a;
+  })) as unknown as { agent: OnchainAgent } | OnchainAgent;
+  return (r as { agent?: OnchainAgent }).agent ?? (r as OnchainAgent);
 }
 
 export async function onchainSession(module: Address) {
