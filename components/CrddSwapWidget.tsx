@@ -27,6 +27,16 @@ function short(a: string) {
   return `${a.slice(0, 6)}…${a.slice(-4)}`;
 }
 
+/** Format ETH amounts with enough precision for tiny swaps (10 CRDD ≈ 4e-7 ETH). */
+function fmtEth(wei: bigint): string {
+  const n = Number(formatEther(wei));
+  if (n === 0) return "0";
+  // up to 12 dp, trailing zeros trimmed; scientific notation guarded via toFixed
+  return n >= 0.001
+    ? n.toLocaleString(undefined, { maximumFractionDigits: 6 })
+    : n.toFixed(12).replace(/0+$/, "").replace(/\.$/, "");
+}
+
 export function CrddSwapWidget({ compact = false }: { compact?: boolean }) {
   const { address, isConnected } = useAccount();
   const chainId = useChainId();
@@ -109,8 +119,8 @@ export function CrddSwapWidget({ compact = false }: { compact?: boolean }) {
           const out = await quoteEthOut(crddVal);
           setQuoteEth(out);
           setQuoteCrdd(null);
-          // 6dp, trailing zeros trimmed — this string is also the executed ETH amount
-          setEthIn(Number(formatEther(out)).toFixed(6).replace(/0+$/, "").replace(/\.$/, ""));
+          // 12dp via fmtEth — this string is also the executed ETH amount
+          setEthIn(fmtEth(out));
         } catch {
           setQuoteEth(null);
           setQuoteErr("Pool quote failed — try a smaller amount");
@@ -271,7 +281,7 @@ export function CrddSwapWidget({ compact = false }: { compact?: boolean }) {
             : quoteErr
             ? "—"
             : activeQuote
-            ? `${Number(formatEther(activeQuote)).toLocaleString(undefined, { maximumFractionDigits: activeField === "crdd" ? 6 : 0 })} ${activeField === "crdd" ? "ETH" : "CRDD"}`
+            ? `${fmtEth(activeQuote)} ${activeField === "crdd" ? "ETH" : "CRDD"}`
             : "—"}
         </p>
         {minOut && (
