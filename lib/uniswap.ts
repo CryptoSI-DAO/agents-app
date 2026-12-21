@@ -103,6 +103,16 @@ export async function quoteCrddOut(amountInWei: bigint): Promise<bigint> {
   })) as bigint;
 }
 
+/** Reverse quote: CRDD-in → ETH-out (same legacy Quoter, flipped direction). */
+export async function quoteEthOut(crddInWei: bigint): Promise<bigint> {
+  return (await arbitrumPublic.readContract({
+    address: QUOTER_V2,
+    abi: QUOTER_ABI,
+    functionName: "quoteExactInputSingle",
+    args: [CRDD_ARBITRUM, WETH_ARBITRUM, UNI_POOL_FEE, crddInWei, 0n],
+  })) as bigint;
+}
+
 export async function crddBalanceOf(owner: Address): Promise<bigint> {
   return (await arbitrumPublic.readContract({
     address: CRDD_ARBITRUM,

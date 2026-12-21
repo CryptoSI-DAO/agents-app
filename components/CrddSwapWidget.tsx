@@ -4,12 +4,13 @@
 // no approvals (SwapRouter02 wraps ETH). Standalone-embeddable: <CrddSwapWidget />
 // also served full-page at /get-crdd. Not live yet: testnet button for now.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useAccount, useChainId, useWalletClient } from "wagmi";
+import { useAccount, useChainId, useSwitchChain, useWalletClient } from "wagmi";
 import { arbitrum, sepolia } from "wagmi/chains";
 import { parseEther, formatEther } from "viem";
 import { Pill, Card } from "@/components/ui";
 import {
   quoteCrddOut,
+  quoteEthOut,
   crddBalanceOf,
   arbitrumEthBalance,
   SWAP_ROUTER_02,
@@ -29,10 +30,16 @@ function short(a: string) {
 export function CrddSwapWidget({ compact = false }: { compact?: boolean }) {
   const { address, isConnected } = useAccount();
   const chainId = useChainId();
+  const { switchChain } = useSwitchChain();
   const { data: walletClient } = useWalletClient();
 
+  // Two-way quoting: the field the user typed into drives the calculation;
+  // the other field displays the computed result.
   const [ethIn, setEthIn] = useState("0.001");
-  const [quote, setQuote] = useState<bigint | null>(null);
+  const [crddIn, setCrddIn] = useState("");
+  const [activeField, setActiveField] = useState<"eth" | "crdd">("eth");
+  const [quoteCrdd, setQuoteCrdd] = useState<bigint | null>(null); // CRDD out for ETH in
+  const [quoteEth, setQuoteEth] = useState<bigint | null>(null); // ETH out for CRDD in
   const [quoting, setQuoting] = useState(false);
   const [quoteErr, setQuoteErr] = useState<string | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
@@ -64,39 +71,94 @@ export function CrddSwapWidget({ compact = false }: { compact?: boolean }) {
     refresh();
   }, [refresh, txHash, phase]);
 
-  // live quote (debounced)
+  // live quote (debounced) — direction depends on which field the user typed in
   useEffect(() => {
-    if (!amountInWei) {
-      setQuote(null);
-      return;
-    }
-    setQuoting(true);
-    setQuoteErr(null);
     const t = setTimeout(async () => {
-      try {
-        setQuote(await quoteCrddOut(amountInWei));
-      } catch {
-        setQuote(null);
-        setQuoteErr("Pool quote failed — try a smaller amount");
-      } finally {
-        setQuoting(false);
+      if (activeField === "eth") {
+        if (!amountInWei) {
+          setQuoteCrdd(null);
+          setQuoting(false);
+          return;
+        }
+        setQuoting(true);
+        setQuoteErr(null);
+        try {
+          const out = await quoteCrddOut(amountInWei);
+          setQuoteCrdd(out);
+          setQuoteEth(null);
+          setCrddIn(formatEther(out)); // fill the CRDD field with the result
+        } catch {
+          setQuoteCrdd(null);
+          setQuoteErr("Pool quote failed — try a smaller amount");
+        } finally {
+          setQuoting(false);
+        }
+      } else {
+        let crddVal: bigint | null = null;
+        try {
+          crddVal = parseEther(crddIn || "0");
+        } catch {}
+        if (!crddVal || crddVal <= 0n) {
+          setQuoteEth(null);
+          setQuoting(false);
+          return;
+        }
+        setQuoting(true);
+        setQuoteErr(null);
+        try {
+          const out = await quoteEthOut(crddVal);
+          setQuoteEth(out);
+          setQuoteCrdd(null);
+          setEthIn(formatEther(out)); // fill the ETH field with the result
+        } catch {
+          setQuoteEth(null);
+          setQuoteErr("Pool quote failed — try a smaller amount");
+        } finally {
+          setQuoting(false);
+        }
       }
     }, 400);
     return () => clearTimeout(t);
-  }, [amountInWei]);
+    // crddIn/ethIn intentionally excluded: effect reads the latest via activeField switch
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeField, activeField === "eth" ? amountInWei : crddIn]);
 
-  const overCap = !!amountInWei && amountInWei > parseEther(String(MAX_ETH_IN));
-  const minOut = quote ? (quote * SLIPPAGE_NUMERATOR) / 100n : null;
+  // The swap always executes ETH-in (ETH is what's attached to the tx).
+  const activeQuote = activeField === "eth" ? quoteCrdd : quoteEth;
+  const executedEthIn =
+    activeField === "eth"
+      ? amountInWei
+      : (() => {
+          try {
+            const v = parseEther(ethIn || "0");
+            return v > 0n ? v : null;
+          } catch {
+            return null;
+          }
+        })();
+  const overCap = !!executedEthIn && executedEthIn > parseEther(String(MAX_ETH_IN));
+  // Min-out guard: ETH-mode guards on the quoted CRDD; CRDD-mode guards on the
+  // exact CRDD amount the user asked for (execution is still ETH-in).
+  const crddTargetWei = (() => {
+    try {
+      const v = parseEther(crddIn || "0");
+      return v > 0n ? v : null;
+    } catch {
+      return null;
+    }
+  })();
+  const minOutBase = activeField === "eth" ? quoteCrdd : crddTargetWei;
+  const minOut = minOutBase ? (minOutBase * SLIPPAGE_NUMERATOR) / 100n : null;
 
   async function swap() {
-    if (!walletClient || !address || !amountInWei || !minOut) return;
+    if (!walletClient || !address || !executedEthIn || !minOut) return;
     setErr(null);
     setPhase("signing");
     try {
       const hash = await walletClient.sendTransaction({
         account: address,
         to: SWAP_ROUTER_02,
-        value: amountInWei,
+        value: executedEthIn,
         data: (await import("viem")).encodeFunctionData({
           abi: SWAP_ROUTER_ABI,
           functionName: "exactInputSingle",
@@ -107,7 +169,7 @@ export function CrddSwapWidget({ compact = false }: { compact?: boolean }) {
               fee: 10000,
               recipient: address,
               deadline: BigInt(Math.floor(Date.now() / 1000) + 600),
-              amountIn: amountInWei,
+              amountIn: executedEthIn,
               amountOutMinimum: minOut,
               sqrtPriceLimitX96: 0n,
             },
@@ -127,10 +189,16 @@ export function CrddSwapWidget({ compact = false }: { compact?: boolean }) {
     }
   }
 
-  const insufficientEth = !!balances && !!amountInWei && balances.eth < amountInWei;
+  const insufficientEth =
+    !!balances && !!executedEthIn && balances.eth < executedEthIn;
+  const wrongChainCta = !isConnected
+    ? null
+    : !onArbitrum
+    ? "switch"
+    : null;
   const ctaState = !isConnected
     ? "Connect your wallet"
-    : !onArbitrum
+    : wrongChainCta === "switch"
     ? `Switch to ${arbitrum.name}`
     : overCap
     ? `Max ${MAX_ETH_IN} ETH per swap (thin pool)`
@@ -157,26 +225,57 @@ export function CrddSwapWidget({ compact = false }: { compact?: boolean }) {
       {network === "arbitrum" && (
       <>
 
-      {/* ETH in */}
+      {/* ETH in — editable both ways */}
       <label className="mt-4 block">
         <span className="text-xs font-semibold text-ink/60 dark:text-blue20">You pay (ETH)</span>
         <input
           value={ethIn}
-          onChange={(e) => setEthIn(e.target.value.replace(/[^0-9.]/g, ""))}
+          onChange={(e) => {
+            setActiveField("eth");
+            setEthIn(e.target.value.replace(/[^0-9.]/g, ""));
+          }}
+          onFocus={() => setActiveField("eth")}
           inputMode="decimal"
+          placeholder="0.0"
           className="mt-1 w-full rounded-xl border border-blue20 bg-white px-4 py-3 font-mono text-lg font-bold text-ink outline-none focus:border-blue dark:bg-navypanel dark:text-white"
         />
       </label>
 
-      {/* CRDD out (live quote) */}
+      {/* CRDD — editable both ways */}
+      <label className="mt-3 block">
+        <span className="text-xs font-semibold text-ink/60 dark:text-blue20">
+          You receive (CRDD) — type to buy an exact amount
+        </span>
+        <input
+          value={crddIn}
+          onChange={(e) => {
+            setActiveField("crdd");
+            setCrddIn(e.target.value.replace(/[^0-9.]/g, ""));
+          }}
+          onFocus={() => setActiveField("crdd")}
+          inputMode="decimal"
+          placeholder="0.0"
+          className="mt-1 w-full rounded-xl border border-blue20 bg-white px-4 py-3 font-mono text-lg font-bold text-ink outline-none focus:border-blue dark:bg-navypanel dark:text-white"
+        />
+      </label>
+
+      {/* Live quote box */}
       <div className="mt-3 rounded-xl border border-blue20 bg-blue10 px-4 py-3 dark:bg-navypanel">
-        <p className="text-xs font-semibold text-ink/60 dark:text-blue20">You receive (quoted live)</p>
-        <p className="mt-0.5 font-mono text-lg font-bold text-ink dark:text-white">
-          {quoting ? "…" : quoteErr ? "—" : quote ? `${Number(formatEther(quote)).toLocaleString(undefined, { maximumFractionDigits: 0 })} CRDD` : "—"}
+        <p className="text-xs font-semibold text-ink/60 dark:text-blue20">
+          {activeField === "crdd" ? "Cost (quoted live)" : "You receive (quoted live)"}
         </p>
-        {quote && amountInWei && (
+        <p className="mt-0.5 font-mono text-lg font-bold text-ink dark:text-white">
+          {quoting
+            ? "…"
+            : quoteErr
+            ? "—"
+            : activeQuote
+            ? `${Number(formatEther(activeQuote)).toLocaleString(undefined, { maximumFractionDigits: 0 })} ${activeField === "crdd" ? "ETH" : "CRDD"}`
+            : "—"}
+        </p>
+        {minOut && (
           <p className="mt-0.5 text-xs text-ink/60 dark:text-blue20">
-            1 ETH ≈ {Number(formatEther((quote * parseEther("1")) / amountInWei)).toLocaleString(undefined, { maximumFractionDigits: 0 })} CRDD · min out {(Number(formatEther(minOut!)) / 1).toLocaleString(undefined, { maximumFractionDigits: 0 })} (2% guard)
+            min out {Number(formatEther(minOut)).toLocaleString(undefined, { maximumFractionDigits: 0 })} CRDD (2% guard)
           </p>
         )}
         {quoteErr && <p className="mt-0.5 text-xs text-danger-light dark:text-danger-dark">{quoteErr}</p>}
@@ -219,12 +318,17 @@ export function CrddSwapWidget({ compact = false }: { compact?: boolean }) {
           </div>
         ) : (
           <Pill
-            onClick={swap}
+            onClick={() => {
+              if (wrongChainCta === "switch") {
+                switchChain({ chainId: arbitrum.id });
+                return;
+              }
+              swap();
+            }}
             disabled={
               phase === "signing" ||
               phase === "pending" ||
               !isConnected ||
-              !onArbitrum ||
               overCap ||
               insufficientEth ||
               !minOut
