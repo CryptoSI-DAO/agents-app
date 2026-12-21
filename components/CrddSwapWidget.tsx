@@ -39,6 +39,7 @@ export function CrddSwapWidget({ compact = false }: { compact?: boolean }) {
   const [txHash, setTxHash] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [balances, setBalances] = useState<{ crdd: bigint; eth: bigint } | null>(null);
+  const [network, setNetwork] = useState<"arbitrum" | "testnet">("arbitrum");
 
   const amountInWei = useMemo(() => {
     try {
@@ -147,12 +148,14 @@ export function CrddSwapWidget({ compact = false }: { compact?: boolean }) {
     <Card className={compact ? "!p-4" : ""}>
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm font-semibold text-ink/60 dark:text-blue20">
-          Buy CRDD — live Uniswap price
+          {network === "arbitrum" ? "Buy CRDD — live Uniswap price" : "Testnet faucet — Sepolia testCRDD"}
         </p>
-        <span className="rounded-full bg-blue10 px-2.5 py-0.5 text-[11px] font-bold text-blue dark:bg-navypanel dark:text-blue20">
-          Arbitrum One
-        </span>
+        <NetworkSelector value={network} onChange={setNetwork} />
       </div>
+
+      {network === "testnet" && <TestnetFaucetPanel />}
+      {network === "arbitrum" && (
+      <>
 
       {/* ETH in */}
       <label className="mt-4 block">
@@ -246,7 +249,143 @@ export function CrddSwapWidget({ compact = false }: { compact?: boolean }) {
           Prefer full Uniswap? ↗
         </a>
       </p>
+      </>
+      )}
     </Card>
+  );
+}
+
+/** Header network dropdown — Arbitrum One (default) hides testnet behind it. */
+function NetworkSelector({
+  value,
+  onChange,
+}: {
+  value: "arbitrum" | "testnet";
+  onChange: (v: "arbitrum" | "testnet") => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative shrink-0">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className="flex items-center gap-1.5 rounded-full bg-blue10 px-2.5 py-1 text-[11px] font-bold text-blue transition-colors hover:bg-blue10/70 dark:bg-navypanel dark:text-blue20 dark:hover:bg-navypanel-hover"
+      >
+        {value === "arbitrum" ? "Arbitrum One" : "Sepolia Testnet"}
+        <span aria-hidden className={`inline-block transition-transform ${open ? "rotate-180" : ""}`}>▾</span>
+      </button>
+      {open && (
+        <ul
+          role="listbox"
+          className="absolute right-0 top-full z-20 mt-1 w-44 overflow-hidden rounded-xl border border-blue20 bg-white shadow-lg dark:bg-navypanel"
+        >
+          {(
+            [
+              { id: "arbitrum", label: "Arbitrum One", hint: "Uniswap — real CRDD" },
+              { id: "testnet", label: "Sepolia Testnet", hint: "faucet — testCRDD" },
+            ] as const
+          ).map((opt) => (
+            <li key={opt.id} role="option" aria-selected={value === opt.id}>
+              <button
+                onClick={() => {
+                  onChange(opt.id);
+                  setOpen(false);
+                }}
+                className={`flex w-full flex-col items-start px-3 py-2 text-left text-xs font-semibold transition-colors ${
+                  value === opt.id
+                    ? "bg-blue10 text-blue dark:bg-navypanel-hover dark:text-blue20"
+                    : "text-ink hover:bg-blue10 dark:text-blue20 dark:hover:bg-navypanel-hover"
+                }`}
+              >
+                {opt.label}
+                <span className="text-[10px] font-normal text-ink/60 dark:text-blue20/70">{opt.hint}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Testnet mode body — faucet-style panel (balance read + mint request). */
+function TestnetFaucetPanel() {
+  const { address } = useAccount();
+  const chainId = useChainId();
+  const onSepolia = chainId === sepolia.id;
+  const [bal, setBal] = useState<string | null>(null);
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      if (!address || !onSepolia) return setBal(null);
+      try {
+        const { onchainCrddBalance } = await import("@/lib/contracts");
+        setBal(Number(formatEther(await onchainCrddBalance(address))).toLocaleString(undefined, { maximumFractionDigits: 0 }) + " testCRDD");
+      } catch {}
+    })();
+  }, [address, onSepolia, state]);
+
+  async function requestTokens() {
+    if (!address) return;
+    setState("sending");
+    setErrMsg(null);
+    try {
+      const r = await fetch("https://api.adfete.cryptosidao.org/crdd-faucet/mint", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address }),
+      });
+      if (!r.ok) {
+        const b = await r.json().catch(() => ({}));
+        throw new Error(b.error ?? `faucet returned ${r.status}`);
+      }
+      setState("sent");
+    } catch (e) {
+      setState("error");
+      setErrMsg(e instanceof Error ? e.message : "faucet request failed");
+    }
+  }
+
+  return (
+    <div className="mt-4">
+      <div className="rounded-xl border border-blue20 bg-blue10 px-4 py-4 dark:bg-navypanel">
+        <p className="text-sm font-semibold text-ink dark:text-white">
+          Testnet CRDD, straight to your wallet
+        </p>
+        <p className="mt-1 text-xs text-ink/70 dark:text-blue20">
+          Mints <span className="font-mono font-semibold">2,000 testCRDD</span> on Sepolia —
+          exactly one agent-creation fee. No signature needed; just your address.
+        </p>
+
+        {address && bal && (
+          <p className="mt-2 text-xs text-ink/60 dark:text-blue20">
+            {address.slice(0, 6)}…{address.slice(-4)} holds <span className="font-semibold text-blue dark:text-blue20">{bal}</span>
+          </p>
+        )}
+
+        <div className="mt-3">
+          {!address ? (
+            <p className="text-xs font-semibold text-ink/60 dark:text-blue20">Connect your wallet to receive testCRDD.</p>
+          ) : !onSepolia ? (
+            <p className="text-xs font-semibold text-ink/60 dark:text-blue20">Switch your wallet to Sepolia to receive testCRDD.</p>
+          ) : state === "sent" ? (
+            <p className="text-sm font-semibold text-blue dark:text-blue20">
+              Sent ✓ — 2,000 testCRDD are on their way. Check your wallet.
+            </p>
+          ) : state === "sending" ? (
+            <Pill disabled>Minting…</Pill>
+          ) : (
+            <Pill onClick={requestTokens}>Get testnet tokens</Pill>
+          )}
+          {state === "error" && (
+            <p className="mt-2 text-xs text-danger-light dark:text-danger-dark">{errMsg} — try again.</p>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }
 
