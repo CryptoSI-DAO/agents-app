@@ -13,6 +13,7 @@ export interface AgentWallet {
   address: string; // 42-char 0x, shown in full everywhere
   runtime: string; // Hermes | OpenClaw | Muse | Claude Duets | Custom
   chain: string; // primary network label
+  chains?: string[]; // allowed networks (multi-select, all default-on)
   status: AgentStatus;
   permissions: Record<PermissionKey, boolean>;
   dailyCap: number; // CRDD per day

@@ -10,7 +10,18 @@ import { loadAgents } from "@/lib/store";
 function CreatedInner() {
   const params = useSearchParams();
   const name = params.get("name") ?? "Agent";
-  const chain = params.get("chain") ?? "Ethereum";
+  // Allowed networks (multi-select); legacy single-chain fallback.
+  const chains = (() => {
+    const raw = params.get("chains");
+    if (raw) {
+      try {
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr) && arr.length > 0) return arr.map(String);
+      } catch {}
+    }
+    const legacy = params.get("chain");
+    return legacy ? [legacy] : ["Ethereum"];
+  })();
   const agents = typeof window !== "undefined" ? loadAgents() : [];
   const latest = agents[agents.length - 1];
 
@@ -20,7 +31,7 @@ function CreatedInner() {
         {name} now has an agent wallet
       </h1>
       <p className="mt-3 text-ink/70 dark:text-blue20">
-        Your agent wallet is active on {chain} and ready for guardian oversight.
+        Your agent wallet is active on {chains.join(", ")} and ready for guardian oversight.
       </p>
 
       <Card className="mt-8 text-left">
@@ -51,8 +62,8 @@ function CreatedInner() {
             <dd className="font-mono font-semibold text-ink dark:text-white">20 CRDD ($20.00)</dd>
           </div>
           <div className="flex justify-between gap-4">
-            <dt className="text-ink/70 dark:text-blue20">Selected network</dt>
-            <dd className="font-semibold text-ink dark:text-white">{chain}</dd>
+            <dt className="text-ink/70 dark:text-blue20">Allowed networks</dt>
+            <dd className="text-right font-semibold text-ink dark:text-white">{chains.join(", ")}</dd>
           </div>
           <div className="flex justify-between gap-4">
             <dt className="text-ink/70 dark:text-blue20">Status</dt>

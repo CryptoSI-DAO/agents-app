@@ -19,7 +19,8 @@ function OptionsInner() {
   const pubkey = params.get("key") ?? "";
 
   const [name, setName] = useState("");
-  const [chain, setChain] = useState<string>("Ethereum");
+  // Allowed-networks multi-select: ALL ticked by default (additive model).
+  const [chains, setChains] = useState<string[]>([...CHAINS]);
   const [perms, setPerms] = useState<Record<PermissionKey, boolean>>({
     daos: false,
     defi: false,
@@ -30,9 +31,10 @@ function OptionsInner() {
   const [ceremonyOpen, setCeremonyOpen] = useState(false);
 
   const nameOk = name.trim().length >= 2;
+  const chainsOk = chains.length > 0;
   const guardianOk =
     !perms.flush || /^0x[a-fA-F0-9]{40}$/.test(guardianAddr.trim());
-  const canProceed = nameOk && guardianOk;
+  const canProceed = nameOk && chainsOk && guardianOk;
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -61,28 +63,59 @@ function OptionsInner() {
         />
       </div>
 
-      {/* Chain */}
+      {/* Chains — allowed-networks multi-select */}
       <div className="mt-6">
-        <p className="text-sm font-semibold text-ink dark:text-white">Chains</p>
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm font-semibold text-ink dark:text-white">Chains</p>
+          <button
+            onClick={() => setChains([...CHAINS])}
+            className="rounded-full border border-blue20 px-3 py-1 text-xs font-semibold text-blue transition-colors hover:bg-blue10 dark:text-blue20 dark:hover:bg-navypanel"
+          >
+            {chains.length === CHAINS.length ? "All selected ✓" : `Add all (${CHAINS.length - chains.length} missing)`}
+          </button>
+        </div>
         <p className="mt-1 text-sm text-ink/70 dark:text-blue20">
-          Choose the primary network for your agent wallet.
+          Networks your agent is allowed to operate on.
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
-          {CHAINS.map((c) => (
-            <button
-              key={c}
-              onClick={() => setChain(c)}
-              aria-pressed={chain === c}
-              className={`rounded-full border px-4 py-2 text-sm font-semibold transition-colors ${
-                chain === c
-                  ? "border-blue bg-blue text-white"
-                  : "border-blue20 text-blue hover:bg-blue10 dark:text-blue20 dark:hover:bg-navypanel"
-              }`}
-            >
-              {c}
-            </button>
-          ))}
+          {CHAINS.map((c) => {
+            const on = chains.includes(c);
+            return (
+              <label
+                key={c}
+                className={`flex cursor-pointer items-center gap-2 rounded-full border px-4 py-2 text-sm font-semibold transition-colors ${
+                  on
+                    ? "border-blue bg-blue text-white"
+                    : "border-blue20 text-blue hover:bg-blue10 dark:text-blue20 dark:hover:bg-navypanel"
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={on}
+                  onChange={() =>
+                    setChains((s) => (s.includes(c) ? s.filter((x) => x !== c) : [...s, c]))
+                  }
+                  className="sr-only"
+                  aria-label={`Allow ${c}`}
+                />
+                <span
+                  aria-hidden
+                  className={`flex size-4 items-center justify-center rounded border text-[10px] leading-none ${
+                    on ? "border-white bg-white text-blue" : "border-blue20 text-transparent"
+                  }`}
+                >
+                  ✓
+                </span>
+                {c}
+              </label>
+            );
+          })}
         </div>
+        {chains.length === 0 && (
+          <p className="mt-2 text-xs text-danger-light dark:text-danger-dark">
+            Select at least one network.
+          </p>
+        )}
       </div>
 
       {/* Permissions */}
@@ -151,7 +184,7 @@ function OptionsInner() {
               runtime,
               key: pubkey,
               name: name.trim(),
-              chain,
+              chains: JSON.stringify(chains),
               perms: JSON.stringify(perms),
               guardian: guardianAddr.trim(),
             });

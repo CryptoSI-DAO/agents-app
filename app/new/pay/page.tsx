@@ -31,7 +31,18 @@ function PayInner() {
     [pubkey]
   );
   const name = params.get("name") ?? "";
-  const chain = params.get("chain") ?? "Ethereum";
+  // Allowed networks (multi-select from Step 3). Fallback for legacy single-chain links.
+  const chains = useMemo<string[]>(() => {
+    const raw = params.get("chains");
+    if (raw) {
+      try {
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr) && arr.length > 0) return arr.map(String);
+      } catch {}
+    }
+    const legacy = params.get("chain");
+    return legacy ? [legacy] : [];
+  }, [params]);
   const perms = useMemo<Record<PermissionKey, boolean>>(() => {
     try {
       return JSON.parse(params.get("perms") ?? "{}");
@@ -153,7 +164,8 @@ function PayInner() {
           name: name || "Agent",
           address: addr,
           runtime,
-          chain,
+          chain: chains[0] ?? "Ethereum",
+          chains,
           status: "Probation",
           permissions: perms,
           dailyCap: 500,
@@ -164,7 +176,7 @@ function PayInner() {
           actions: [
             { ts: now, label: "Wallet record created", status: "Confirmed" },
             { ts: now, label: "Guardian policy initialized", status: "Confirmed" },
-            { ts: now, label: `Network: ${chain}`, status: "Confirmed" },
+            { ts: now, label: `Networks allowed: ${chains.join(", ")}`, status: "Confirmed" },
           ],
         };
         saveAgents([...loadAgents(), agent]);
@@ -236,6 +248,7 @@ function PayInner() {
           <dl className="mt-3 space-y-2 text-sm">
             <Row label="Agent" value={name || "—"} />
             <Row label="Agent address (from pubkey)" value={agentAddress || "— invalid key —"} />
+            <Row label="Allowed networks" value={chains.length ? chains.join(", ") : "—"} />
             <Row label="Model selection" value="Free" />
             <Row label="DAOs" value={perms.daos ? "Free" : "—"} />
             <Row label="DeFi" value={perms.defi ? "Free" : "—"} />
@@ -303,7 +316,7 @@ function PayInner() {
             </Link>
           )}
           {state === "confirmed" && (
-            <Link href={`/created?name=${encodeURIComponent(name || "Agent")}&chain=${encodeURIComponent(chain)}`}>
+            <Link href={`/created?name=${encodeURIComponent(name || "Agent")}&chains=${encodeURIComponent(JSON.stringify(chains))}`}>
               <Pill className="w-full">Continue</Pill>
             </Link>
           )}
