@@ -31,10 +31,10 @@ export const arbitrumPublic = createPublicClient({
   transport: http(env("NEXT_PUBLIC_ARBITRUM_RPC") ?? "https://arb1.arbitrum.io/rpc"),
 });
 
-// NOTE: 0xb273…5AB6 on Arbitrum is the LEGACY Quoter — its quoteExactInputSingle
-// takes FLAT arguments (not the QuoterV2 struct). Verified: struct-encoded
-// eth_call reverts with no data; flat args quote fine. SwapRouter02's
-// exactInputSingle DOES use the struct form (that ABI stays as-is below).
+// NOTE: 0xb273…5AB6 on Arbitrum is the LEGACY Quoter — flat args, and the
+// argument order is (tokenIn, tokenOut, FEE, amountIn, sqrtPriceLimitX96):
+// fee comes BEFORE amountIn. The V2-style order/struct reverts here (verified).
+// SwapRouter02's exactInputSingle DOES use the struct form (that ABI stays).
 export const QUOTER_ABI = [
   {
     type: "function",
@@ -43,8 +43,8 @@ export const QUOTER_ABI = [
     inputs: [
       { name: "tokenIn", type: "address" },
       { name: "tokenOut", type: "address" },
-      { name: "amountIn", type: "uint256" },
       { name: "fee", type: "uint24" },
+      { name: "amountIn", type: "uint256" },
       { name: "sqrtPriceLimitX96", type: "uint160" },
     ],
     outputs: [{ name: "amountOut", type: "uint256" }],
@@ -99,7 +99,7 @@ export async function quoteCrddOut(amountInWei: bigint): Promise<bigint> {
     address: QUOTER_V2,
     abi: QUOTER_ABI,
     functionName: "quoteExactInputSingle",
-    args: [WETH_ARBITRUM, CRDD_ARBITRUM, amountInWei, UNI_POOL_FEE, 0n],
+    args: [WETH_ARBITRUM, CRDD_ARBITRUM, UNI_POOL_FEE, amountInWei, 0n],
   })) as bigint;
 }
 
