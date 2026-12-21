@@ -2,7 +2,7 @@
 
 // Get CRDD — standalone page hosting the embeddable swap widget.
 import { useState } from "react";
-import { CrddSwapWidget, TestnetFaucetStrip } from "@/components/CrddSwapWidget";
+import { CrddSwapWidget } from "@/components/CrddSwapWidget";
 import { Card } from "@/components/ui";
 import Link from "next/link";
 
@@ -48,10 +48,6 @@ export default function GetCrddPage() {
       )}
 
       <div className="mt-6">
-        <TestnetFaucetStrip />
-      </div>
-
-      <div className="mt-4">
         <CrddSwapWidget />
       </div>
 
