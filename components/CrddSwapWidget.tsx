@@ -1,7 +1,7 @@
 "use client";
 
 // Real CRDD buy widget — Uniswap V3 on Arbitrum One, ETH-in, one signature,
-// no approvals (SwapRouter02 wraps ETH). Standalone-embeddable: <CrddSwapWidget />
+// no approvals needed: V1 Smart Router wraps attached ETH natively. Standalone-embeddable: <CrddSwapWidget />
 // also served full-page at /get-crdd. Not live yet: testnet button for now.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAccount, useChainId, useSwitchChain, useWalletClient } from "wagmi";
@@ -13,7 +13,7 @@ import {
   quoteEthOut,
   crddBalanceOf,
   arbitrumEthBalance,
-  SWAP_ROUTER_02,
+  SWAP_ROUTER_V1,
   SWAP_ROUTER_ABI,
   CRDD_ARBITRUM,
   MAX_ETH_IN,
@@ -170,7 +170,7 @@ export function CrddSwapWidget({ compact = false }: { compact?: boolean }) {
     try {
       const hash = await walletClient.sendTransaction({
         account: address,
-        to: SWAP_ROUTER_02,
+        to: SWAP_ROUTER_V1,
         value: executedEthIn,
         data: (await import("viem")).encodeFunctionData({
           abi: SWAP_ROUTER_ABI,

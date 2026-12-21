@@ -16,6 +16,10 @@ export const WETH_ARBITRUM = "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1" as Add
 export const UNI_POOL_FEE = 10000; // 1%
 export const QUOTER_V2 = "0xb27308f9F90D607463bb33eA1BeBb41C27CE5AB6" as Address;
 export const SWAP_ROUTER_02 = "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45" as Address;
+// SwapRouter02 (above) pulls tokens via Permit2 — attached ETH does NOT auto-wrap,
+// so ETH-in swaps revert (sim-verified 2026-12-21). The V1 Smart Router wraps
+// attached ETH natively: ETH-in + exactInputSingle + msg.value = single-tx buy.
+export const SWAP_ROUTER_V1 = "0xE592427A0AEce92De3Edee1F18E0157C05861564" as Address;
 
 // ETH-in hard cap: pool depth is ~1.2 WETH; bigger sizes nuke the price.
 export const MAX_ETH_IN = 0.2;
