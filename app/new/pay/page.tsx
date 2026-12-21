@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useAccount, useChainId } from "wagmi";
 import { sepolia } from "wagmi/chains";
 import { agentAddressFromPubkey } from "@/lib/agentKey";
+import { CrddSwapCollapsible } from "@/components/CrddSwapCollapsible";
 import { CRDD_PER_WALLET_RECORD, TREASURY_ADDRESS, type PermissionKey } from "@/lib/types";
 import { Pill, Card } from "@/components/ui";
 import { FullAddress } from "@/components/FullAddress";
@@ -311,9 +312,7 @@ function PayInner() {
             </>
           )}
           {insufficient && state === "review" && (
-            <Link href="/get-crdd" className="text-center text-sm font-semibold text-blue underline dark:text-blue20">
-              Don&apos;t have CRDD yet? Get CRDD →
-            </Link>
+            <CrddSwapCollapsible />
           )}
           {state === "confirmed" && (
             <Link href={`/created?name=${encodeURIComponent(name || "Agent")}&chains=${encodeURIComponent(JSON.stringify(chains))}`}>
