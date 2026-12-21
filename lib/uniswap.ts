@@ -31,30 +31,23 @@ export const arbitrumPublic = createPublicClient({
   transport: http(env("NEXT_PUBLIC_ARBITRUM_RPC") ?? "https://arb1.arbitrum.io/rpc"),
 });
 
+// NOTE: 0xb273…5AB6 on Arbitrum is the LEGACY Quoter — its quoteExactInputSingle
+// takes FLAT arguments (not the QuoterV2 struct). Verified: struct-encoded
+// eth_call reverts with no data; flat args quote fine. SwapRouter02's
+// exactInputSingle DOES use the struct form (that ABI stays as-is below).
 export const QUOTER_ABI = [
   {
     type: "function",
     name: "quoteExactInputSingle",
     stateMutability: "view",
     inputs: [
-      {
-        name: "params",
-        type: "tuple",
-        components: [
-          { name: "tokenIn", type: "address" },
-          { name: "tokenOut", type: "address" },
-          { name: "amountIn", type: "uint256" },
-          { name: "fee", type: "uint24" },
-          { name: "sqrtPriceLimitX96", type: "uint160" },
-        ],
-      },
+      { name: "tokenIn", type: "address" },
+      { name: "tokenOut", type: "address" },
+      { name: "amountIn", type: "uint256" },
+      { name: "fee", type: "uint24" },
+      { name: "sqrtPriceLimitX96", type: "uint160" },
     ],
-    outputs: [
-      { name: "amountOut", type: "uint256" },
-      { name: "sqrtPriceX96After", type: "uint160" },
-      { name: "initializedTicksCrossed", type: "uint32" },
-      { name: "gasEstimate", type: "uint256" },
-    ],
+    outputs: [{ name: "amountOut", type: "uint256" }],
   },
 ] as const;
 
@@ -102,13 +95,12 @@ export const ERC20_BALANCE_ABI = [
 
 /** Live CRDD-out quote for a given ETH-in (18-dec both sides). */
 export async function quoteCrddOut(amountInWei: bigint): Promise<bigint> {
-  const r = await arbitrumPublic.readContract({
+  return (await arbitrumPublic.readContract({
     address: QUOTER_V2,
     abi: QUOTER_ABI,
     functionName: "quoteExactInputSingle",
-    args: [{ tokenIn: WETH_ARBITRUM, tokenOut: CRDD_ARBITRUM, amountIn: amountInWei, fee: UNI_POOL_FEE, sqrtPriceLimitX96: 0n }],
-  });
-  return r[0];
+    args: [WETH_ARBITRUM, CRDD_ARBITRUM, amountInWei, UNI_POOL_FEE, 0n],
+  })) as bigint;
 }
 
 export async function crddBalanceOf(owner: Address): Promise<bigint> {
