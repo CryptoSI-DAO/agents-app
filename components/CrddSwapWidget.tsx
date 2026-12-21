@@ -86,7 +86,7 @@ export function CrddSwapWidget({ compact = false }: { compact?: boolean }) {
           const out = await quoteCrddOut(amountInWei);
           setQuoteCrdd(out);
           setQuoteEth(null);
-          setCrddIn(formatEther(out)); // fill the CRDD field with the result
+          setCrddIn(Math.round(Number(formatEther(out))).toString()); // whole CRDD in the field
         } catch {
           setQuoteCrdd(null);
           setQuoteErr("Pool quote failed — try a smaller amount");
@@ -109,7 +109,8 @@ export function CrddSwapWidget({ compact = false }: { compact?: boolean }) {
           const out = await quoteEthOut(crddVal);
           setQuoteEth(out);
           setQuoteCrdd(null);
-          setEthIn(formatEther(out)); // fill the ETH field with the result
+          // 6dp, trailing zeros trimmed — this string is also the executed ETH amount
+          setEthIn(Number(formatEther(out)).toFixed(6).replace(/0+$/, "").replace(/\.$/, ""));
         } catch {
           setQuoteEth(null);
           setQuoteErr("Pool quote failed — try a smaller amount");
@@ -270,7 +271,7 @@ export function CrddSwapWidget({ compact = false }: { compact?: boolean }) {
             : quoteErr
             ? "—"
             : activeQuote
-            ? `${Number(formatEther(activeQuote)).toLocaleString(undefined, { maximumFractionDigits: 0 })} ${activeField === "crdd" ? "ETH" : "CRDD"}`
+            ? `${Number(formatEther(activeQuote)).toLocaleString(undefined, { maximumFractionDigits: activeField === "crdd" ? 6 : 0 })} ${activeField === "crdd" ? "ETH" : "CRDD"}`
             : "—"}
         </p>
         {minOut && (
