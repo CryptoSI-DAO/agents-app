@@ -18,6 +18,7 @@ import {
   CRDD_ARBITRUM,
   MAX_ETH_IN,
   WARN_ETH_IN,
+  MIN_ETH_WEI,
   SLIPPAGE_NUMERATOR,
 } from "@/lib/uniswap";
 
@@ -148,6 +149,7 @@ export function CrddSwapWidget({ compact = false }: { compact?: boolean }) {
           }
         })();
   const overCap = !!executedEthIn && executedEthIn > parseEther(String(MAX_ETH_IN));
+  const belowMin = !!executedEthIn && executedEthIn < MIN_ETH_WEI;
   // Min-out guard: ETH-mode guards on the quoted CRDD; CRDD-mode guards on the
   // exact CRDD amount the user asked for (execution is still ETH-in).
   const crddTargetWei = (() => {
@@ -213,6 +215,8 @@ export function CrddSwapWidget({ compact = false }: { compact?: boolean }) {
     ? `Switch to ${arbitrum.name}`
     : overCap
     ? `Max ${MAX_ETH_IN} ETH per swap (thin pool)`
+    : belowMin
+    ? "Below minimum viable spend (0.0000005 ETH+)"
     : insufficientEth
     ? "Not enough ETH on Arbitrum"
     : !minOut
@@ -341,6 +345,7 @@ export function CrddSwapWidget({ compact = false }: { compact?: boolean }) {
               phase === "pending" ||
               !isConnected ||
               overCap ||
+              belowMin ||
               insufficientEth ||
               !minOut
             }

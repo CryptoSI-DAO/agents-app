@@ -20,6 +20,8 @@ export const SWAP_ROUTER_02 = "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45" as Ad
 // ETH-in hard cap: pool depth is ~1.2 WETH; bigger sizes nuke the price.
 export const MAX_ETH_IN = 0.2;
 export const WARN_ETH_IN = 0.05;
+/** 0.0000005 ETH — buys below this are dust against the 1% pool's tick granularity. */
+export const MIN_ETH_WEI = 500_000_000_000n;
 export const SLIPPAGE_NUMERATOR = 98n; // amountOutMinimum = quote * 98% (2% buffer over 1% fee tier)
 
 function env(k: string) {
