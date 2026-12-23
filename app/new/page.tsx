@@ -34,7 +34,28 @@ export default function NewWalletPage() {
             }`}
           >
             <div className="flex items-center justify-between">
-              <p className="font-extrabold text-blue dark:text-white">{r.name}</p>
+              <div className="flex items-center gap-3">
+                {/* Logo pair: black Hermes artwork in light mode, white in dark */}
+                <span className="relative inline-flex size-10 shrink-0 items-center justify-center">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={r.logo}
+                    alt=""
+                    aria-hidden
+                    className={`size-10 object-contain ${r.logo === r.logoDark ? "" : "dark:hidden"}`}
+                  />
+                  {r.logo !== r.logoDark && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={r.logoDark}
+                      alt=""
+                      aria-hidden
+                      className="absolute inset-0 hidden size-10 object-contain dark:block"
+                    />
+                  )}
+                </span>
+                <p className="font-extrabold text-blue dark:text-white">{r.name}</p>
+              </div>
               <span
                 className={`size-4 rounded-full border ${
                   runtime === r.id ? "border-blue bg-blue" : "border-blue20"

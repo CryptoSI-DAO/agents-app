@@ -42,21 +42,29 @@ export const RUNTIMES = [
     id: "hermes",
     name: "Hermes",
     desc: "Autonomous open-source agent with persistent memory and reusable skills.",
+    logo: "/runtimes/hermes-logo-black.png", // ink artwork (light mode)
+    logoDark: "/runtimes/hermes-logo.png", // white artwork (dark mode)
   },
   {
     id: "openclaw",
     name: "OpenClaw",
     desc: "Self-hosted agent runtime that works across your chat channels and tools.",
+    logo: "/runtimes/openclaw-mascot.svg",
+    logoDark: "/runtimes/openclaw-mascot.svg",
   },
   {
     id: "muse",
     name: "Muse",
     desc: "Personal AI agent built for long-running background tasks and web workflows.",
+    logo: "/runtimes/muse-icon.svg",
+    logoDark: "/runtimes/muse-icon.svg",
   },
   {
     id: "duets",
     name: "Claude Duets",
     desc: "Collaborative Claude agent pairs built for coordinated research and execution.",
+    logo: "/runtimes/claude-duets.png",
+    logoDark: "/runtimes/claude-duets.png",
   },
 ] as const;
 
