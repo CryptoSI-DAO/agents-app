@@ -248,7 +248,7 @@ function CeremonyDialog({
     return () => window.removeEventListener("keydown", h);
   }, [onClose]);
 
-  const complete = ack1 && ack2 && typed.trim() === "I understand";
+  const complete = ack1 && ack2 && typed.trim().toLowerCase() === "i understand";
 
   return (
     <div
