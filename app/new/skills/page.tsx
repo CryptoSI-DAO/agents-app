@@ -23,6 +23,9 @@ function SkillsInner() {
   const [pubkey, setPubkey] = useState("");
   const [copied, setCopied] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [promptOpen, setPromptOpen] = useState(false);
+  const [promptMounted, setPromptMounted] = useState(false);
+  const [promptAnimating, setPromptAnimating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const raw = pubkey.trim();
@@ -41,6 +44,16 @@ function SkillsInner() {
       setCopiedPrompt(true);
       setTimeout(() => setCopiedPrompt(false), 2000);
     });
+  }
+
+  // Steady 1.5s collapse for the full-prompt viewer (same pattern as the
+  // pay page's CRDD widget — grid-rows 0fr -> 1fr, uninterruptible).
+  function togglePrompt() {
+    if (promptAnimating) return;
+    if (!promptOpen && !promptMounted) setPromptMounted(true);
+    setPromptOpen((o) => !o);
+    setPromptAnimating(true);
+    window.setTimeout(() => setPromptAnimating(false), 1500);
   }
 
   return (
@@ -93,16 +106,51 @@ function SkillsInner() {
           Send this to your agent
         </p>
         <p className="mt-1 text-sm text-ink/70 dark:text-blue20">
-          Paste this whole message into your agent&apos;s chat — it tells the agent to
-          execute the skill (generate its key and report its public key), not summarize it.
+          Copy the message and paste it into your agent&apos;s chat — it instructs the
+          agent to execute the skill and report its public key.
         </p>
-        <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-start">
-          <pre className="flex-1 whitespace-pre-wrap rounded-xl bg-blue10 px-4 py-3 font-mono text-sm break-words text-ink dark:bg-navy dark:text-blue20">
-            {SKILLS_PROMPT}
-          </pre>
-          <Pill variant="outline" onClick={copyPrompt}>
-            {copiedPrompt ? "Copied ✓" : "Copy message"}
+        <div className="mt-4">
+          <Pill onClick={copyPrompt}>
+            {copiedPrompt ? "Copied ✓" : "Copy the message"}
           </Pill>
+        </div>
+        <div className="mt-3">
+          <button
+            onClick={togglePrompt}
+            aria-expanded={promptOpen}
+            className="rounded-full border border-blue20 px-4 py-1.5 text-xs font-semibold text-blue hover:bg-blue10 dark:text-blue20 dark:hover:bg-navypanel"
+          >
+            <span className="flex items-center gap-2">
+              {promptOpen ? "Hide full prompt" : "Show full prompt"}
+              <span
+                aria-hidden
+                className={`inline-block transition-transform ease-linear ${promptOpen ? "rotate-180" : ""}`}
+                style={{ transitionDuration: "1500ms" }}
+              >
+                ▾
+              </span>
+            </span>
+          </button>
+          <div
+            aria-hidden={!promptOpen}
+            className="grid transition-[grid-template-rows] ease-linear"
+            style={{
+              gridTemplateRows: promptOpen ? "1fr" : "0fr",
+              transitionDuration: "1500ms",
+              opacity: promptOpen ? 1 : 0,
+              transitionProperty: "grid-template-rows, opacity",
+            }}
+          >
+            <div className="min-h-0 overflow-hidden">
+              {promptMounted && (
+                <div className="pt-3">
+                  <pre className="whitespace-pre-wrap rounded-xl bg-blue10 px-4 py-3 font-mono text-sm break-words text-ink dark:bg-navy dark:text-blue20">
+                    {SKILLS_PROMPT}
+                  </pre>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
         <p className="mt-3 text-xs text-ink/60 dark:text-blue20/80">
           Sending the bare link alone invites your agent to summarize the document instead
