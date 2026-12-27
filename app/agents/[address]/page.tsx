@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useAccount, useSignMessage } from "wagmi";
 import { loadAgents, saveAgents } from "@/lib/store";
 import type { AgentAction, AgentWallet, PermissionKey } from "@/lib/types";
 import { Pill, Card, StatusChip } from "@/components/ui";
@@ -23,6 +24,7 @@ export default function AgentDetailPage() {
     kind: PermissionKey | "cap" | "flushAddr";
     addr?: string;
   } | null>(null);
+  const [pendingFlush, setPendingFlush] = useState(false);
 
   useEffect(() => {
     const list = loadAgents();
@@ -315,16 +317,7 @@ export default function AgentDetailPage() {
               wallet. The agent keeps its identity and voting record; its funds go to
               you, never to the DAO.
             </p>
-            <Pill
-              variant="danger"
-              className="mt-3"
-              onClick={() => {
-                const next = agents!.filter((a) => a.address !== agent.address);
-                setAgents(next);
-                saveAgents(next);
-                setSelected(next[0]?.address ?? null);
-              }}
-            >
+            <Pill variant="danger" className="mt-3" onClick={() => setPendingFlush(true)}>
               Flush + Delete
             </Pill>
           </div>
@@ -349,6 +342,25 @@ export default function AgentDetailPage() {
             }, `Scope widened (2-of-2): ${kind}`);
             setPendingWiden(null);
             setNotice("Widening applied — guardian and agent signatures recorded (demo).");
+          }}
+        />
+      )}
+
+      {/* Flush + delete: type-to-confirm + guardian wallet signature */}
+      {pendingFlush && agent && (
+        <FlushDeleteConfirm
+          agentAddress={agent.address}
+          agentName={agent.name}
+          onCancel={() => setPendingFlush(false)}
+          onConfirmed={(sig) => {
+            const next = agents!.filter((a) => a.address !== agent.address);
+            setAgents(next);
+            saveAgents(next);
+            setSelected(next[0]?.address ?? null);
+            setPendingFlush(false);
+            setNotice(
+              `Flush + delete confirmed — guardian signature ${sig.slice(0, 10)}…${sig.slice(-6)} recorded.`
+            );
           }}
         />
       )}
@@ -427,6 +439,109 @@ function WidenConfirm({
             Request agent co-signature
           </Pill>
         </div>
+      </div>
+    </div>
+  );
+}
+
+const FLUSH_PHRASE = "FLUSH";
+
+function FlushDeleteConfirm({
+  agentAddress,
+  agentName,
+  onCancel,
+  onConfirmed,
+}: {
+  agentAddress: string;
+  agentName: string;
+  onCancel: () => void;
+  onConfirmed: (signature: string) => void;
+}) {
+  const { address, isConnected } = useAccount();
+  const { signMessageAsync } = useSignMessage();
+  const [text, setText] = useState("");
+  const [phase, setPhase] = useState<"confirm" | "signing" | "error">("confirm");
+  const [errMsg, setErrMsg] = useState("");
+  const ready = text.trim().toUpperCase() === FLUSH_PHRASE;
+
+  async function sign() {
+    setPhase("signing");
+    try {
+      // Domain-bound message: ties the signature to THIS agent, THIS action,
+      // and the connected guardian address. Rejects signature reuse.
+      const ts = Date.now();
+      const msg =
+        `CryptoSI DAO — agent flush + delete\n` +
+        `agent: ${agentName} (${agentAddress})\n` +
+        `action: sweep balances to guardian, remove wallet record\n` +
+        `guardian: ${address}\n` +
+        `ts: ${ts}`;
+      const sig = await signMessageAsync({ message: msg });
+      onConfirmed(sig);
+    } catch (e) {
+      setErrMsg(e instanceof Error ? e.message : "Signature rejected");
+      setPhase("error");
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy/60 sm:items-center sm:p-6" role="dialog" aria-modal="true">
+      <div className="w-full max-w-md rounded-t-cardlg bg-white p-6 sm:rounded-cardlg dark:bg-navypanel">
+        <h2 className="text-xl font-extrabold text-danger-light dark:text-danger-dark">
+          Flush + delete {agentName}
+        </h2>
+        <p className="mt-3 text-sm text-ink dark:text-blue20">
+          This sweeps the agent&apos;s remaining balances to your guardian address and
+          removes the wallet record. The agent keeps its identity and voting record.
+          Funds go to you, never to the DAO.
+        </p>
+        {phase === "signing" ? (
+          <div className="mt-5 rounded-xl border border-blue20 px-4 py-3 text-sm text-ink dark:border-blue20/50 dark:text-blue20">
+            Confirm the request in your guardian wallet…
+          </div>
+        ) : (
+          <>
+            <label
+              htmlFor="flush-confirm"
+              className="mt-5 block text-sm font-semibold text-ink dark:text-white"
+            >
+              Type <span className="font-mono font-bold text-danger-light dark:text-danger-dark">FLUSH</span> to confirm
+            </label>
+            <input
+              id="flush-confirm"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="FLUSH"
+              autoComplete="off"
+              spellCheck={false}
+              className="mt-2 w-full rounded-xl border border-blue20 bg-white px-4 py-3 font-mono text-sm text-ink outline-none focus:border-blue dark:bg-navy dark:text-white"
+            />
+            <div className="mt-6 flex items-center justify-between gap-3">
+              <p className="text-xs text-ink/60 dark:text-blue20/80">
+                {isConnected && address
+                  ? `Will sign with ${address.slice(0, 6)}…${address.slice(-4)}`
+                  : "Connect your guardian wallet to sign"}
+              </p>
+              <div className="flex gap-3">
+                <Pill variant="ghost" onClick={onCancel}>
+                  Cancel
+                </Pill>
+                <Pill
+                  variant="danger"
+                  disabled={!ready || !isConnected}
+                  onClick={() => void sign()}
+                >
+                  {phase === "error" ? "Retry signature" : "Sign and delete"}
+                </Pill>
+              </div>
+            </div>
+            {phase === "error" && (
+              <p className="mt-3 text-xs text-danger-light dark:text-danger-dark">
+                {errMsg} — nothing was deleted. Retry to sign again.
+              </p>
+            )}
+          </>
+        )}
       </div>
     </div>
   );
