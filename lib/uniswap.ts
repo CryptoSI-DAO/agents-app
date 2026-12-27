@@ -10,8 +10,15 @@
 import { createPublicClient, http, type Address } from "viem";
 import { arbitrum } from "wagmi/chains";
 
+// Literal lookups only — see lib/contracts.ts: dynamic process.env[k] is never
+// inlined into the browser bundle by Next.js.
+const env = {
+  NEXT_PUBLIC_CRDD_ARBITRUM: process.env.NEXT_PUBLIC_CRDD_ARBITRUM,
+  NEXT_PUBLIC_ARBITRUM_RPC: process.env.NEXT_PUBLIC_ARBITRUM_RPC,
+} as Record<string, string | undefined>;
+
 export const CRDD_ARBITRUM =
-  (env("NEXT_PUBLIC_CRDD_ARBITRUM") ?? "0x239f89d0a2484f548a43d40244823623f3732a8b") as Address;
+  (env.NEXT_PUBLIC_CRDD_ARBITRUM ?? "0x239f89d0a2484f548a43d40244823623f3732a8b") as Address;
 export const WETH_ARBITRUM = "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1" as Address;
 export const UNI_POOL_FEE = 10000; // 1%
 export const QUOTER_V2 = "0xb27308f9F90D607463bb33eA1BeBb41C27CE5AB6" as Address;
@@ -28,13 +35,9 @@ export const WARN_ETH_IN = 0.05;
 export const MIN_ETH_WEI = 500_000_000_000n;
 export const SLIPPAGE_NUMERATOR = 98n; // amountOutMinimum = quote * 98% (2% buffer over 1% fee tier)
 
-function env(k: string) {
-  return (typeof process !== "undefined" ? process.env[k] : undefined) as string | undefined;
-}
-
 export const arbitrumPublic = createPublicClient({
   chain: arbitrum,
-  transport: http(env("NEXT_PUBLIC_ARBITRUM_RPC") ?? "https://arb1.arbitrum.io/rpc"),
+  transport: http(env.NEXT_PUBLIC_ARBITRUM_RPC ?? "https://arb1.arbitrum.io/rpc"),
 });
 
 // NOTE: 0xb273…5AB6 on Arbitrum is the LEGACY Quoter — flat args, and the

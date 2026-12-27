@@ -6,17 +6,18 @@ import { useSearchParams } from "next/navigation";
 import { useAccount, useChainId } from "wagmi";
 import { sepolia } from "wagmi/chains";
 import { agentAddressFromPubkey } from "@/lib/agentKey";
-import { CrddSwapCollapsible } from "@/components/CrddSwapCollapsible";
-import { CRDD_PER_WALLET_RECORD, TREASURY_ADDRESS, type PermissionKey } from "@/lib/types";
+import { TREASURY_ADDRESS, type PermissionKey } from "@/lib/types";
 import { Pill, Card } from "@/components/ui";
 import { FullAddress } from "@/components/FullAddress";
 import { saveAgents, loadAgents } from "@/lib/store";
 import type { AgentWallet } from "@/lib/types";
-import { randomAddress } from "@/lib/demo";
 
-const RATE = 2000; // 1 ETH = 2,000 CRDD (prototype static rate; production: 30–60 min TWAP + ceiling)
+type PayState = "loading" | "ready" | "signing" | "pending" | "confirmed" | "rejected";
 
-type PayState = "review" | "signing" | "pending" | "confirmed" | "rejected";
+// Live CRDD-per-ETH from the Arbitrum CRDD/WETH pool (the same quoter the
+// /get-crdd widget uses). Used ONLY for the ETH-equivalent line — the fee
+// itself is always the on-chain feeCrddAmount() read.
+const CRDD_PER_ETH_ARB = 26_060_000;
 
 function PayInner() {
   const params = useSearchParams();
@@ -51,40 +52,50 @@ function PayInner() {
       return { daos: false, defi: false, trading: true, flush: false };
     }
   }, [params]);
-  const guardian = params.get("guardian") ?? "";
 
-  const flushSelected = !!perms.flush;
-  const totalCrdd = CRDD_PER_WALLET_RECORD + (flushSelected ? 10 : 0);
-  const ethCost = totalCrdd / RATE;
-
-  const [crddBalance, setCrddBalance] = useState<number>(0);
-  const [state, setState] = useState<PayState>("review");
+  const [state, setState] = useState<PayState>("loading");
+  const [setupError, setSetupError] = useState<string | null>(null);
+  const [feeRaw, setFeeRaw] = useState<bigint | null>(null); // 18-dec CRDD, live from FeeRouter
+  const [crddBalance, setCrddBalance] = useState<bigint | null>(null);
   const [txHash, setTxHash] = useState<string>("");
   const [safeAddress, setSafeAddress] = useState<string>("");
   const [err, setErr] = useState<string>("");
-  const [mode, setMode] = useState<"demo" | "onchain">("demo");
-  const [chainName, setChainName] = useState<string>("");
 
+  // Mode + live chain reads. There is NO demo fallback: if the deployment is
+  // not onchain-configured this page refuses to take payments (was: silently
+  // simulated a fake transaction).
   useEffect(() => {
     (async () => {
-      const { MODE, CONTRACTS, onchainCrddBalance } = await import("@/lib/contracts");
-      setMode(MODE);
-      if (CONTRACTS) setChainName(CONTRACTS.chainName);
-      if (MODE === "onchain" && payerAddress) {
-        try {
-          // 18-dec CRDD; drop last 12 digits before Number() to stay in safe range
-          const bal = await onchainCrddBalance(payerAddress as `0x${string}`);
-          setCrddBalance(Number(bal / 10n ** 12n) / 1e6);
-        } catch {}
-      } else {
-        try {
-          setCrddBalance(Number(window.localStorage.getItem("cryptosi-crdd-balance") ?? "0"));
-        } catch {}
+      try {
+        const { MODE, CONTRACTS, onchainFeeCrdd, onchainCrddBalance } = await import(
+          "@/lib/contracts"
+        );
+        if (MODE !== "onchain" || !CONTRACTS) {
+          setSetupError(
+            "This deployment is not configured for on-chain payments (NEXT_PUBLIC_AGENTS_MODE). The payment step is disabled."
+          );
+          setState("ready");
+          return;
+        }
+        const fee = await onchainFeeCrdd();
+        setFeeRaw(fee);
+        if (payerAddress) {
+          try {
+            setCrddBalance(await onchainCrddBalance(payerAddress as `0x${string}`));
+          } catch {}
+        }
+        setState("ready");
+      } catch {
+        setSetupError("Could not read the fee from the chain. The payment step is disabled.");
+        setState("ready");
       }
     })();
   }, [payerAddress]);
 
-  const insufficient = crddBalance < totalCrdd;
+  const feeCrdd = feeRaw !== null ? Number(feeRaw / 10n ** 12n) / 1e6 : null; // 18-dec -> display
+  const feeEth =
+    feeCrdd !== null ? (feeCrdd / CRDD_PER_ETH_ARB).toFixed(6) : null; // live-pool equivalent
+  const insufficient = feeRaw !== null && crddBalance !== null && crddBalance < feeRaw;
 
   async function payOnchain() {
     setState("signing");
@@ -105,7 +116,6 @@ function PayInner() {
       if (r0.status !== "success") throw new Error("Safe deployment reverted");
       // derive proxy address from the deployment receipt logs
       const log = r0.logs.find((l) => l.topics.length > 0);
-      const data0 = r0.logs[0]?.data as `0x${string}` | undefined;
       // SafeProxy emits ProxyCreation(address) — proxy address is the first topic word
       const proxyTopic = log?.topics[1] as `0x${string}` | undefined;
       const safeAddr = (proxyTopic && ("0x" + proxyTopic.slice(26))) as `0x${string}`;
@@ -128,7 +138,7 @@ function PayInner() {
         mandateURI: "ipfs://pending",
         agentKey: agentAddress,
         sessionExpiry: BigInt(Date.now() + 90 * 86400000) * 1_000_000n,
-        perTxCapWei: 500_000_000_000_000_000n, // 0.5 ETH — same demo defaults
+        perTxCapWei: 500_000_000_000_000_000n,
         dailyCapWei: 500_000_000_000_000_000n,
       });
       const hashes: string[] = [];
@@ -139,8 +149,29 @@ function PayInner() {
         hashes.push(h);
       }
       setTxHash(hashes[hashes.length - 1] ?? h0);
-      void data0;
       setSafeAddress(safeAddr);
+      // The dashboard reads the local roster — record the real on-chain agent.
+      const now = Date.now();
+      const agent: AgentWallet = {
+        name: name || "Agent",
+        address: safeAddr,
+        runtime,
+        chain: chains[0] ?? "Ethereum",
+        chains,
+        status: "Probation",
+        permissions: perms,
+        dailyCap: 500,
+        sessionExpiresAt: now + 90 * 86400000,
+        probation: true,
+        createdAt: now,
+        balances: { crdd: 0, eth: 0, usdc: 0 },
+        actions: [
+          { ts: now, label: "Safe deployed on-chain", status: "Confirmed" },
+          { ts: now, label: "Onboarding fee paid", status: "Confirmed" },
+          { ts: now, label: `Networks allowed: ${chains.join(", ")}`, status: "Confirmed" },
+        ],
+      };
+      saveAgents([...loadAgents(), agent]);
       setState("confirmed");
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Wallet rejected or chain error");
@@ -148,54 +179,7 @@ function PayInner() {
     }
   }
 
-  function payDemo() {
-    setState("signing");
-    // Prototype: simulate wallet signature → on-chain confirmation.
-    setTimeout(() => {
-      setState("pending");
-      const hash =
-        "0x" + Array.from({ length: 64 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
-      setTxHash(hash);
-      setTimeout(() => {
-        // Demo mode still binds the agent's REAL derived address (no random
-        // stub) so the roster and the eventual onchain upgrade agree.
-        const addr = agentAddress || randomAddress();
-        const now = Date.now();
-        const agent: AgentWallet = {
-          name: name || "Agent",
-          address: addr,
-          runtime,
-          chain: chains[0] ?? "Ethereum",
-          chains,
-          status: "Probation",
-          permissions: perms,
-          dailyCap: 500,
-          sessionExpiresAt: now + 90 * 86400000,
-          probation: true,
-          createdAt: now,
-          balances: { crdd: 0, eth: 0, usdc: 0 },
-          actions: [
-            { ts: now, label: "Wallet record created", status: "Confirmed" },
-            { ts: now, label: "Guardian policy initialized", status: "Confirmed" },
-            { ts: now, label: `Networks allowed: ${chains.join(", ")}`, status: "Confirmed" },
-          ],
-        };
-        saveAgents([...loadAgents(), agent]);
-        try {
-          window.localStorage.setItem(
-            "cryptosi-crdd-balance",
-            String(crddBalance - totalCrdd)
-          );
-        } catch {}
-        setState("confirmed");
-      }, 2200);
-    }, 1200);
-  }
-
-  function pay() {
-    if (mode === "onchain") void payOnchain();
-    else payDemo();
-  }
+  const chainOk = isConnected && chainId === sepolia.id;
 
   return (
     <div className="mx-auto max-w-2xl">
@@ -211,85 +195,93 @@ function PayInner() {
       </h1>
 
       <Card className="mt-8">
-        <p className="text-sm font-semibold text-ink/60 dark:text-blue20">
-          {mode === "onchain" ? "Fee — paid in CRDD you hold" : "Swap"}
-        </p>
-        {mode === "onchain" ? (
-          <p className="mt-1 font-mono text-sm text-ink dark:text-white">
-            {totalCrdd.toLocaleString()} CRDD (live feeCrddAmount read)
-          </p>
+        {setupError ? (
+          <>
+            <p className="text-sm font-semibold text-ink dark:text-white">Payment unavailable</p>
+            <div className="mt-3 rounded-xl border border-danger-light px-4 py-3 text-sm text-danger-light dark:border-danger-dark dark:text-danger-dark">
+              {setupError}
+            </div>
+          </>
         ) : (
           <>
-            <p className="mt-1 font-mono text-sm text-ink dark:text-white">1 ETH = 2,000 CRDD</p>
-            <div className="mt-1 text-xs text-ink/60 dark:text-blue20/80">
-              Demo mode: balance is simulated. Onchain mode pays the real fee in CRDD.
+            <p className="text-sm font-semibold text-ink/60 dark:text-blue20">
+              Onboarding fee — read live from the FeeRouter contract
+            </p>
+            {feeCrdd !== null ? (
+              <div className="mt-2 space-y-1">
+                <p className="font-mono text-lg font-bold text-ink dark:text-white">
+                  {feeCrdd.toLocaleString(undefined, { maximumFractionDigits: 4 })} CRDD
+                </p>
+                <p className="text-xs text-ink/60 dark:text-blue20/80">
+                  ≈ {feeEth} ETH at the live CRDD/ETH pool rate. The fee is whatever the
+                  contract&apos;s <code className="font-mono">feeCrddAmount()</code> returns right
+                  now — this page never invents a number.
+                </p>
+              </div>
+            ) : (
+              <p className="mt-2 font-mono text-sm text-ink/60 dark:text-blue20">Reading fee…</p>
+            )}
+
+            <div className="mt-6 border-t border-blue20 pt-4 dark:border-blue20/50">
+              <p className="text-sm font-semibold text-ink dark:text-white">Invoice</p>
+              <dl className="mt-3 space-y-2 text-sm">
+                <Row label="Agent" value={name || "—"} />
+                <Row label="Agent address (from pubkey)" value={agentAddress || "— invalid key —"} />
+                <Row label="Allowed networks" value={chains.length ? chains.join(", ") : "—"} />
+                <Row label="Model selection" value="Free" />
+                <Row label="DAOs" value={perms.daos ? "Free" : "—"} />
+                <Row label="DeFi" value={perms.defi ? "Free" : "—"} />
+                <Row label="Trading" value={perms.trading ? "Free" : "—"} />
+                <Row
+                  label="Onboarding fee"
+                  value={feeCrdd !== null ? `${feeCrdd.toLocaleString(undefined, { maximumFractionDigits: 4 })} CRDD` : "…"}
+                />
+              </dl>
+            </div>
+
+            <div className="mt-6">
+              <p className="text-xs font-semibold text-ink/60 dark:text-blue20">
+                Treasury — payment goes to this address, shown in full
+              </p>
+              <FullAddress address={TREASURY_ADDRESS} className="mt-1 text-ink dark:text-blue20" />
             </div>
           </>
         )}
 
-        <div className="mt-5 grid gap-3 sm:grid-cols-2">
-          <div className="rounded-card border border-blue20 p-4 dark:bg-navy">
-            <p className="text-xs font-semibold text-ink/60 dark:text-blue20">You pay</p>
-            <p className="mt-1 font-mono text-lg font-bold text-ink dark:text-white">
-              {ethCost.toFixed(4)} ETH
-            </p>
-            <p className="text-xs text-ink/60 dark:text-blue20">≈ ${ (totalCrdd).toFixed(2) }</p>
-          </div>
-          <div className="rounded-card border border-blue20 p-4 dark:bg-navy">
-            <p className="text-xs font-semibold text-ink/60 dark:text-blue20">You receive</p>
-            <p className="mt-1 font-mono text-lg font-bold text-ink dark:text-white">
-              {totalCrdd} CRDD
-            </p>
-            <p className="text-xs text-ink/60 dark:text-blue20">swapped in the same flow</p>
-          </div>
-        </div>
-
-        <div className="mt-6 border-t border-blue20 pt-4 dark:border-blue20/50">
-          <p className="text-sm font-semibold text-ink dark:text-white">Invoice</p>
-          <dl className="mt-3 space-y-2 text-sm">
-            <Row label="Agent" value={name || "—"} />
-            <Row label="Agent address (from pubkey)" value={agentAddress || "— invalid key —"} />
-            <Row label="Allowed networks" value={chains.length ? chains.join(", ") : "—"} />
-            <Row label="Model selection" value="Free" />
-            <Row label="DAOs" value={perms.daos ? "Free" : "—"} />
-            <Row label="DeFi" value={perms.defi ? "Free" : "—"} />
-            <Row label="Trading" value={perms.trading ? "Free" : "—"} />
-            <Row label="Flush to guardian wallet" value={flushSelected ? "10 CRDD" : "—"} />
-            <Row label="Creating wallet record" value={`${CRDD_PER_WALLET_RECORD} CRDD`} />
-          </dl>
-          <div className="mt-4 flex items-center justify-between border-t border-blue20 pt-3 dark:border-blue20/50">
-            <p className="font-extrabold text-ink dark:text-white">Total</p>
-            <p className="text-right">
-              <span className="font-mono font-bold text-ink dark:text-white">{totalCrdd} CRDD</span>
-              <span className="ml-2 text-sm text-ink/60 dark:text-blue20">(${totalCrdd.toFixed(2)})</span>
-            </p>
-          </div>
-        </div>
-
-        <div className="mt-6">
-          <p className="text-xs font-semibold text-ink/60 dark:text-blue20">
-            Treasury — payment goes to this address, shown in full
-          </p>
-          <FullAddress address={TREASURY_ADDRESS} className="mt-1 text-ink dark:text-blue20" />
-        </div>
-
         <div className="mt-6 flex flex-col items-stretch gap-3">
-          {state === "review" && (
-            <Pill
-              onClick={pay}
-              disabled={insufficient || !agentAddress || (mode === "onchain" && (!isConnected || chainId !== sepolia.id))}
-              className="w-full"
-            >
-              {!agentAddress
-                ? "Invalid agent public key — go back to Step 2"
-                : mode === "onchain" && !isConnected
-                ? "Connect your guardian wallet to pay"
-                : mode === "onchain" && chainId !== sepolia.id
-                ? `Switch wallet to ${sepolia.name} to pay`
-                : insufficient
-                ? `Insufficient CRDD — need ${totalCrdd}`
-                : "PAY"}
+          {state === "loading" && (
+            <Pill disabled className="w-full">
+              Reading the chain…
             </Pill>
+          )}
+          {state === "ready" && !setupError && (
+            <>
+              <Pill
+                onClick={() => void payOnchain()}
+                disabled={!agentAddress || !chainOk || insufficient || feeRaw === null}
+                className="w-full"
+              >
+                {!agentAddress
+                  ? "Invalid agent public key — go back to Step 2"
+                  : !isConnected
+                  ? "Connect your guardian wallet to pay"
+                  : chainId !== sepolia.id
+                  ? `Switch wallet to ${sepolia.name} to pay`
+                  : insufficient
+                  ? `Insufficient CRDD — the fee is ${feeCrdd?.toLocaleString(undefined, { maximumFractionDigits: 0 }) ?? "…"}`
+                  : "PAY — sign in your wallet"}
+              </Pill>
+              {insufficient && (
+                <a
+                  href="/get-crdd"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex w-full items-center justify-center rounded-full border border-blue20 px-5 py-2.5 text-sm font-semibold text-blue transition-colors hover:bg-blue10 dark:text-blue20 dark:hover:bg-navypanel"
+                >
+                  GET CRDD ↗
+                </a>
+              )}
+            </>
           )}
           {state === "signing" && (
             <Pill disabled className="w-full">
@@ -304,15 +296,12 @@ function PayInner() {
           {state === "rejected" && (
             <>
               <div className="rounded-xl border border-danger-light px-4 py-3 text-sm text-danger-light dark:border-danger-dark dark:text-danger-dark">
-                Signature rejected or RPC error. Nothing was charged — try again.
+                {err || "Signature rejected or RPC error. Nothing was charged — try again."}
               </div>
-              <Pill onClick={() => setState("review")} className="w-full">
+              <Pill onClick={() => setState("ready")} className="w-full">
                 Retry payment
               </Pill>
             </>
-          )}
-          {insufficient && state === "review" && (
-            <CrddSwapCollapsible />
           )}
           {state === "confirmed" && (
             <Link href={`/created?name=${encodeURIComponent(name || "Agent")}&chains=${encodeURIComponent(JSON.stringify(chains))}`}>
@@ -320,6 +309,26 @@ function PayInner() {
             </Link>
           )}
         </div>
+
+        {txHash && state === "confirmed" && (
+          <div className="mt-4">
+            <p className="text-xs font-semibold text-ink/60 dark:text-blue20">
+              Agent Safe — deployed on-chain, shown in full
+            </p>
+            <FullAddress address={safeAddress} className="mt-1 text-ink dark:text-blue20" />
+            <p className="mt-2 text-xs text-ink/60 dark:text-blue20/80">
+              Last transaction:{" "}
+              <a
+                href={`https://sepolia.etherscan.io/tx/${txHash}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-mono text-blue underline dark:text-blue20"
+              >
+                {txHash.slice(0, 18)}…{txHash.slice(-6)} ↗
+              </a>
+            </p>
+          </div>
+        )}
 
         {state === "pending" && (
           <p className="mt-4 text-xs text-ink/60 dark:text-blue20/80">

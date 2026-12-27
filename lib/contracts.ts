@@ -24,22 +24,38 @@ export type ContractsConfig = {
   // per-agent module + safe are discovered from the registry
 };
 
-const env = (k: string) => (typeof process !== "undefined" ? process.env[k] : undefined);
+// NEXT_PUBLIC_* inlining: Next.js replaces LITERAL `process.env.NEXT_PUBLIC_X`
+// expressions at build time. A dynamic `process.env[k]` lookup is NOT inlined,
+// so the browser bundle always saw undefined → the app silently ran demo mode
+// in production even though the build env had onchain values (root cause of
+// the "pay never asked for a signature" bug, fixed 2026-12-27). Keep lookups
+// literal.
+const env = {
+  NEXT_PUBLIC_AGENTS_MODE: process.env.NEXT_PUBLIC_AGENTS_MODE,
+  NEXT_PUBLIC_CHAIN_ID: process.env.NEXT_PUBLIC_CHAIN_ID,
+  NEXT_PUBLIC_CHAIN_NAME: process.env.NEXT_PUBLIC_CHAIN_NAME,
+  NEXT_PUBLIC_RPC_URL: process.env.NEXT_PUBLIC_RPC_URL,
+  NEXT_PUBLIC_FEE_ROUTER: process.env.NEXT_PUBLIC_FEE_ROUTER,
+  NEXT_PUBLIC_REGISTRY: process.env.NEXT_PUBLIC_REGISTRY,
+  NEXT_PUBLIC_SWAP_ROUTER: process.env.NEXT_PUBLIC_SWAP_ROUTER,
+  NEXT_PUBLIC_SAFE_SINGLETON: process.env.NEXT_PUBLIC_SAFE_SINGLETON,
+  NEXT_PUBLIC_SAFE_FACTORY: process.env.NEXT_PUBLIC_SAFE_FACTORY,
+} as Record<string, string | undefined>;
 
 export const MODE: "demo" | "onchain" =
-  env("NEXT_PUBLIC_AGENTS_MODE") === "onchain" ? "onchain" : "demo";
+  env.NEXT_PUBLIC_AGENTS_MODE === "onchain" ? "onchain" : "demo";
 
 export const CONTRACTS: ContractsConfig | null =
   MODE === "onchain" &&
-  env("NEXT_PUBLIC_CHAIN_ID") &&
-  env("NEXT_PUBLIC_FEE_ROUTER") &&
-  env("NEXT_PUBLIC_REGISTRY")
+  env.NEXT_PUBLIC_CHAIN_ID &&
+  env.NEXT_PUBLIC_FEE_ROUTER &&
+  env.NEXT_PUBLIC_REGISTRY
     ? {
-        chainId: Number(env("NEXT_PUBLIC_CHAIN_ID")),
-        chainName: env("NEXT_PUBLIC_CHAIN_NAME") ?? "Ethereum",
-        rpcUrl: env("NEXT_PUBLIC_RPC_URL") ?? "https://eth.llamarpc.com",
-        feeRouter: env("NEXT_PUBLIC_FEE_ROUTER") as Address,
-        registry: env("NEXT_PUBLIC_REGISTRY") as Address,
+        chainId: Number(env.NEXT_PUBLIC_CHAIN_ID),
+        chainName: env.NEXT_PUBLIC_CHAIN_NAME ?? "Ethereum",
+        rpcUrl: env.NEXT_PUBLIC_RPC_URL ?? "https://eth.llamarpc.com",
+        feeRouter: env.NEXT_PUBLIC_FEE_ROUTER as Address,
+        registry: env.NEXT_PUBLIC_REGISTRY as Address,
       }
     : null;
 
@@ -47,7 +63,7 @@ export const CONTRACTS: ContractsConfig | null =
 // production: real Uniswap V3 router + TWAP-checked rate.
 // NOTE (2026-12-20): payInETH is dev-only — the shipped testnet path is
 // payInCRDD (guardian holds CRDD, approve + pay, no router involved).
-export const SWAP_ROUTER = (env("NEXT_PUBLIC_SWAP_ROUTER") ?? "0x70997970C51812dc3A010C7d01b50e0d17dc79C8") as Address;
+export const SWAP_ROUTER = (env.NEXT_PUBLIC_SWAP_ROUTER ?? "0x70997970C51812dc3A010C7d01b50e0d17dc79C8") as Address;
 
 export const ETH_FEE_WEI = parseEther("0.01"); // demo default; real quote comes from feeCrddAmount
 
@@ -200,8 +216,8 @@ export const SAFE_FACTORY_ABI = [
   },
 ] as const;
 
-export const SAFE_SINGLETON = env("NEXT_PUBLIC_SAFE_SINGLETON") as Address | undefined;
-export const SAFE_FACTORY = env("NEXT_PUBLIC_SAFE_FACTORY") as Address | undefined;
+export const SAFE_SINGLETON = env.NEXT_PUBLIC_SAFE_SINGLETON as Address | undefined;
+export const SAFE_FACTORY = env.NEXT_PUBLIC_SAFE_FACTORY as Address | undefined;
 
 /**
  * Tx 0 of onchain onboarding: deploy the agent's Safe — agent key as SOLE
