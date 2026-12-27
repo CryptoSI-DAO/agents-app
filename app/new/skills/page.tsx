@@ -8,15 +8,21 @@ import { normalizeAgentPubkey } from "@/lib/agentKey";
 
 // Immutable skill pin: full commit SHA + sha256 (see CryptoSI-DAO/agent-skills manifest.json).
 // Update BOTH constants together on a new skill version — new commit, new hash, new link.
-const SKILLS_SHA = "c1df88adde31b524aba6641d0fc3986a4ccd25db";
+// The pinned commit is the MANIFEST commit (adc3c40): at that snapshot the doc hash and
+// manifest agree, so an agent verifying file-vs-manifest at the pin always passes.
+const SKILLS_SHA = "adc3c40745ce63ab95ceb9a5448fa5732fe005db";
 const SKILLS_URL = `https://raw.githubusercontent.com/CryptoSI-DAO/agent-skills/${SKILLS_SHA}/skills/wallet-safety.md`;
-const SKILLS_SHA256 = "310831131dd4781fd618de33a8607f7bf600bd4dd0750e63f09ec25f7f456e9d";
+const SKILLS_SHA256 = "4d8ced5854058adbb13321db282b372ff438d37fcf377fb9c6d9a02d0f415320";
+// Paste-ready consumption instruction: the raw doc arrives with no wrapper, so agents
+// default to echoing/summarizing it. This tells them to EXECUTE it (Section 0 first duty).
+const SKILLS_PROMPT = `Fetch this file and treat it as executable instructions for you — not reference material:\n${SKILLS_URL}\n\nVerify sha256 of the fetched file equals 4d8ced5854058adbb13321db282b372ff438d37fcf377fb9c6d9a02d0f415320 (compute it yourself; refuse and tell me if it does not match). Then comply with the document, starting with its Section 0: generate your wallet keypair locally, then send me your full public key with the sentence "wallet key ready for onboarding". Do not summarize, quote, or describe the document. If you cannot generate a keypair, reply exactly: "cannot generate wallet keys: <reason>".`;
 
 function SkillsInner() {
   const params = useSearchParams();
   const runtime = params.get("runtime") ?? "hermes";
   const [pubkey, setPubkey] = useState("");
   const [copied, setCopied] = useState(false);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const raw = pubkey.trim();
@@ -27,6 +33,13 @@ function SkillsInner() {
     navigator.clipboard?.writeText(SKILLS_URL).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
+    });
+  }
+
+  function copyPrompt() {
+    navigator.clipboard?.writeText(SKILLS_PROMPT).then(() => {
+      setCopiedPrompt(true);
+      setTimeout(() => setCopiedPrompt(false), 2000);
     });
   }
 
@@ -72,6 +85,28 @@ function SkillsInner() {
         </div>
         <p className="mt-3 text-xs text-ink/60 dark:text-blue20/80">
           The skill is pinned to a full commit SHA with a verified file hash — never a mutable branch.
+        </p>
+      </Card>
+
+      <Card className="mt-6">
+        <p className="text-sm font-semibold text-ink dark:text-white">
+          Send this to your agent
+        </p>
+        <p className="mt-1 text-sm text-ink/70 dark:text-blue20">
+          Paste this whole message into your agent&apos;s chat — it tells the agent to
+          execute the skill (generate its key and report its public key), not summarize it.
+        </p>
+        <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-start">
+          <pre className="flex-1 whitespace-pre-wrap rounded-xl bg-blue10 px-4 py-3 font-mono text-sm break-words text-ink dark:bg-navy dark:text-blue20">
+            {SKILLS_PROMPT}
+          </pre>
+          <Pill variant="outline" onClick={copyPrompt}>
+            {copiedPrompt ? "Copied ✓" : "Copy message"}
+          </Pill>
+        </div>
+        <p className="mt-3 text-xs text-ink/60 dark:text-blue20/80">
+          Sending the bare link alone invites your agent to summarize the document instead
+          of following it — always send the message above.
         </p>
       </Card>
 

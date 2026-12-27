@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 // Immutable skill pin — keep in sync with app/new/skills/page.tsx (SKILLS_SHA).
-const SKILLS_SHA = "c1df88adde31b524aba6641d0fc3986a4ccd25db";
+// adc3c40 = the MANIFEST commit for wallet-safety v3 (doc sha256 4d8ced58… agrees with manifest at this snapshot).
+const SKILLS_SHA = "adc3c40745ce63ab95ceb9a5448fa5732fe005db";
 
 const nextConfig: NextConfig = {
   async redirects() {
