@@ -7,6 +7,7 @@ import { Pill, Card } from "@/components/ui";
 
 export default function NewWalletPage() {
   const [runtime, setRuntime] = useState<string | null>(null);
+  const [net, setNet] = useState<"testnet" | "mainnet">("testnet");
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -20,6 +21,24 @@ export default function NewWalletPage() {
       <p className="mt-2 text-ink/70 dark:text-blue20">
         Choose the agent runtime you want to connect to the DAO.
       </p>
+
+      {/* Network toggle — mainnet onboarding is not live yet */}
+      <div className="mt-6 inline-flex rounded-full border border-blue20 bg-white p-1 dark:bg-navypanel" role="group" aria-label="Network selection">
+        {(["testnet", "mainnet"] as const).map((n) => (
+          <button
+            key={n}
+            onClick={() => setNet(n)}
+            aria-pressed={net === n}
+            className={`rounded-full px-5 py-2 text-sm font-semibold capitalize transition-colors ${
+              net === n
+                ? "bg-blue text-white"
+                : "text-ink/60 hover:text-ink dark:text-blue20"
+            }`}
+          >
+            {n}
+          </button>
+        ))}
+      </div>
 
       <div className="mt-8 grid gap-4 sm:grid-cols-2">
         {RUNTIMES.map((r) => (
@@ -82,9 +101,19 @@ export default function NewWalletPage() {
       </Card>
 
       <div className="mt-8 flex justify-end">
-        <Link href={runtime ? `/new/skills?runtime=${runtime}` : "#"}>
-          <Pill disabled={!runtime}>Create agent wallet</Pill>
-        </Link>
+        {net === "mainnet" ? (
+          <span
+            aria-disabled="true"
+            className="inline-flex cursor-not-allowed select-none items-center justify-center rounded-full border border-danger-light bg-danger-light/10 px-8 py-2.5 text-sm font-extrabold tracking-widest text-danger-light blur-[1.5px] dark:border-danger-dark dark:text-danger-dark"
+            title="Mainnet onboarding is coming soon"
+          >
+            COMING SOON
+          </span>
+        ) : (
+          <Link href={runtime ? `/new/skills?runtime=${runtime}` : "#"}>
+            <Pill disabled={!runtime}>Create agent wallet</Pill>
+          </Link>
+        )}
       </div>
     </div>
   );
