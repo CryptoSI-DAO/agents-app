@@ -45,7 +45,7 @@ export default function DashboardPage() {
           <Card>
             <p className="font-bold text-blue dark:text-white">Set spend limits</p>
             <p className="mt-2 text-sm text-ink/70 dark:text-blue20">
-              Cap daily spend, choose approved tokens, and link agent skills.
+              Cap daily spend, choose approved tokens, and set agent permissions.
             </p>
           </Card>
           <Card>

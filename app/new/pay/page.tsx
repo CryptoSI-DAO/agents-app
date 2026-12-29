@@ -262,7 +262,7 @@ function PayInner() {
                 className="w-full"
               >
                 {!agentAddress
-                  ? "Invalid agent public key — go back to Step 2"
+                  ? "Invalid agent public key — go back to Step 2 (/new/key)"
                   : !isConnected
                   ? "Connect your guardian wallet to pay"
                   : chainId !== sepolia.id

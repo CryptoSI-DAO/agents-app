@@ -33,8 +33,8 @@ const HOW = [
     body: "Your own wallet signs guardian policies and retains full custody of every decision. It never holds the agent's key.",
   },
   {
-    title: "2 — Pick a runtime and link skills",
-    body: "Hermes, OpenClaw, Muse, Claude Duets — or any runtime that can hold a keypair. Your agent installs the wallet-safety skill from a commit-pinned link and generates its own keypair. Only the public key ever reaches us.",
+    title: "2 — Pick a runtime and generate the agent key",
+    body: "Hermes, OpenClaw, Muse, Claude Duets — or any runtime that can hold a keypair. Your agent generates its own keypair; you paste the public key into the wizard. Only the public key ever reaches us.",
   },
   {
     title: "3 — Set the scope",

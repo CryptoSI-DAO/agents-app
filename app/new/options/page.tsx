@@ -39,7 +39,7 @@ function OptionsInner() {
   return (
     <div className="mx-auto max-w-3xl">
       <Link
-        href={`/new/skills?runtime=${runtime}`}
+        href={`/new/key?runtime=${runtime}`}
         className="text-sm font-semibold text-blue hover:underline dark:text-blue20"
       >
         ← Back

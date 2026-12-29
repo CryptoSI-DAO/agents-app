@@ -337,7 +337,7 @@ export async function onchainResume(module: Address): Promise<`0x${string}`> {
  * 2-of-2 widening needs the AGENT key's EIP-191 co-signature over the
  * chain-bound digest. The agent runtime (Hermes/OpenClaw side) produces
  * `agentSignature`; the guardian submits. This app submits what the agent
- * signed — signature generation lives in the runtime's wallet-safety skill.
+ * signed — the agent runtime generates signatures per its own wallet-safety policy.
  */
 export async function onchainWidenAllowTarget(
   module: Address,

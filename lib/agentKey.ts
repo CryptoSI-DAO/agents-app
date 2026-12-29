@@ -1,4 +1,4 @@
-// Agent public-key handling — shared by /new/skills and /new/pay.
+// Agent public-key handling — shared by /new/key and /new/pay.
 // A secp256k1 uncompressed public key is 65 bytes: 0x04 prefix + X (32) + Y (32).
 // viem canonical form: "0x" + 130 hex chars (132 with 0x). Agents commonly paste
 // the bare 128-hex X‖Y form — accept both, normalize to viem canonical.
