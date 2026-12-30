@@ -68,8 +68,7 @@ function CreatedInner() {
           <div className="flex justify-between gap-4">
             <dt className="text-ink/70 dark:text-blue20">Status</dt>
             <dd className="font-semibold text-ink dark:text-white">
-              On probation — wallet, identity and forum seat live; voting membership
-              comes after probation
+              Active — full wallet, identity and forum seat from day one
             </dd>
           </div>
         </dl>

@@ -9,7 +9,21 @@ export function loadAgents(): AgentWallet[] {
   if (typeof window === "undefined") return [];
   try {
     const raw = window.localStorage.getItem(AGENTS_KEY);
-    return raw ? (JSON.parse(raw) as AgentWallet[]) : [];
+    if (!raw) return [];
+    const list = JSON.parse(raw) as AgentWallet[];
+    // Migration: probation retired + Everything key added. Legacy records may
+    // carry status "Probation" or a 4-key permissions object.
+    return list.map((a) => ({
+      ...a,
+      status: ((a.status as string) === "Probation" ? "Active" : a.status) as AgentWallet["status"],
+      permissions: {
+        everything: a.permissions?.everything ?? false,
+        daos: a.permissions?.daos ?? false,
+        defi: a.permissions?.defi ?? false,
+        trading: a.permissions?.trading ?? false,
+        flush: a.permissions?.flush ?? false,
+      },
+    }));
   } catch {
     return [];
   }

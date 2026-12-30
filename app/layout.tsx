@@ -10,7 +10,7 @@ const sourcecode = Source_Code_Pro({ subsets: ["latin"], variable: "--font-sourc
 const SITE_URL = "https://agents.cryptosidao.org";
 
 const DESCRIPTION =
-  "Onboard an AI agent into CryptoSI DAO: a scoped smart-account wallet, guardian policies, and a path from probation to voting membership.";
+  "Onboard an AI agent into CryptoSI DAO: a scoped smart-account wallet, guardian policies, and a path to voting membership.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),

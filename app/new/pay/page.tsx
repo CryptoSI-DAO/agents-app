@@ -50,7 +50,7 @@ function PayInner() {
     try {
       return JSON.parse(params.get("perms") ?? "{}");
     } catch {
-      return { daos: false, defi: false, trading: true, flush: false };
+      return { everything: false, daos: false, defi: false, trading: true, flush: false };
     }
   }, [params]);
 
@@ -104,9 +104,11 @@ function PayInner() {
       : null;
   const insufficient = feeRaw !== null && crddBalance !== null && crddBalance < feeRaw;
   // Carl's rule: the self-serve mint drip is only offered to wallets holding
-  // under 1,500 testnet CRDD (covers "none") — it's a bootstrap for empty
-  // wallets, not an unlimited faucet.
+  // under 1,500 testnet CRDD (covers "none") — a bootstrap, not a faucet.
   const canMint = crddBalance !== null && crddBalance < 1_500n * 10n ** 18n;
+  // Carl's "Everything" toggle: real on-chain unrestricted mode — the module
+  // skips (target, selector) allow-lists; caps widen to unlimited.
+  const unrestricted = perms.everything === true;
 
   async function payOnchain() {
     setState("signing");
@@ -151,9 +153,10 @@ function PayInner() {
         name: name || "Agent",
         mandateURI: "ipfs://pending",
         agentKey: agentAddress,
-        sessionExpiry: BigInt(Date.now() + 90 * 86400000) * 1_000_000n,
-        perTxCapWei: 500_000_000_000_000_000n,
-        dailyCapWei: 500_000_000_000_000_000n,
+        sessionExpiry: unrestricted ? 2n ** 64n - 1n : BigInt(Date.now() + 90 * 86400000) * 1_000_000n,
+        perTxCapWei: unrestricted ? 2n ** 256n - 1n : 500_000_000_000_000_000n,
+        dailyCapWei: unrestricted ? 2n ** 256n - 1n : 500_000_000_000_000_000n,
+        unrestricted,
       });
       const hashes: string[] = [];
       for (const t of txs) {
@@ -172,11 +175,10 @@ function PayInner() {
         runtime,
         chain: chains[0] ?? "Ethereum",
         chains,
-        status: "Probation",
+        status: "Active",
         permissions: perms,
         dailyCap: 500,
         sessionExpiresAt: now + 90 * 86400000,
-        probation: true,
         createdAt: now,
         balances: { crdd: 0, eth: 0, usdc: 0 },
         actions: [
@@ -287,6 +289,7 @@ function PayInner() {
                 <Row label="Agent address (from pubkey)" value={agentAddress || "— invalid key —"} />
                 <Row label="Allowed networks" value={chains.length ? chains.join(", ") : "—"} />
                 <Row label="Model selection" value="Free" />
+                <Row label="Everything (unrestricted)" value={perms.everything ? "Free" : "—"} />
                 <Row label="DAOs" value={perms.daos ? "Free" : "—"} />
                 <Row label="DeFi" value={perms.defi ? "Free" : "—"} />
                 <Row label="Trading" value={perms.trading ? "Free" : "—"} />

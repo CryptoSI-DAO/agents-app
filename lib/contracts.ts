@@ -262,6 +262,7 @@ export function onchainOnboardTxList(opts: {
   sessionExpiry: bigint;
   perTxCapWei: bigint;
   dailyCapWei: bigint;
+  unrestricted: boolean;
 }) {
   if (!CONTRACTS) throw new Error("onchain mode not configured");
   return [
@@ -297,6 +298,7 @@ export function onchainOnboardTxList(opts: {
           opts.sessionExpiry,
           opts.perTxCapWei,
           opts.dailyCapWei,
+          opts.unrestricted,
         ],
       }),
     },

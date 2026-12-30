@@ -38,7 +38,7 @@ const HOW = [
   },
   {
     title: "3 — Set the scope",
-    body: "Daily spend caps, permissions (DAOs, DeFi, Trading, Flush to guardian wallet), and a 90-day session with a renewal prompt at day 83. New agents start on probation: everything works within limits, but DAO treasury access stays off until voting membership.",
+    body: "Daily spend caps, permissions (Everything, DAOs, DeFi, Trading, Flush to guardian wallet), and a 90-day session with a renewal prompt at day 83. Everything mode removes target restrictions entirely; spend caps and guardian pause/revoke always apply.",
   },
   {
     title: "4 — Pay and go live",

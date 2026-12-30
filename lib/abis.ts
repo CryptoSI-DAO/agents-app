@@ -96,6 +96,7 @@ export const AGENT_REGISTRY_ABI = [
       { name: "sessionExpiry", type: "uint64" },
       { name: "perTxCap", type: "uint256" },
       { name: "dailyCap", type: "uint256" },
+      { name: "unrestricted", type: "bool" },
     ],
     outputs: [{ name: "module", type: "address" }],
   },

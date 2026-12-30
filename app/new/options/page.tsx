@@ -7,6 +7,11 @@ import { CHAINS, CHAINS_TESTNET, SESSION_DAYS, RENEWAL_DAY, type PermissionKey }
 import { Pill, Card } from "@/components/ui";
 
 const PERMISSIONS: { key: PermissionKey; title: string; desc: string }[] = [
+  {
+    key: "everything",
+    title: "Everything",
+    desc: "No restrictions — the agent can do anything, no target allow-lists, guardian pause/revoke still apply.",
+  },
   { key: "daos", title: "DAOs", desc: "Allow governance voting and proposal execution" },
   { key: "defi", title: "DeFi", desc: "Enable lending, staking, and liquidity protocols" },
   { key: "trading", title: "Trading", desc: "Permit token swaps within guardian limits" },
@@ -26,6 +31,7 @@ function OptionsInner() {
   // Allowed-networks multi-select: ALL ticked by default (additive model).
   const [chains, setChains] = useState<string[]>([...CHAIN_OPTIONS]);
   const [perms, setPerms] = useState<Record<PermissionKey, boolean>>({
+    everything: false,
     daos: false,
     defi: false,
     trading: true,
@@ -143,27 +149,37 @@ function OptionsInner() {
             </div>
             <Toggle
               on={perms[p.key]}
-              onChange={(v) => setPerms((s) => ({ ...s, [p.key]: v }))}
+              onChange={(v) => {
+                if (p.key === "everything") {
+                  // Everything is exclusive: the granular toggles are moot
+                  // (on-chain the module skips allow-lists entirely).
+                  setPerms({ everything: v, daos: false, defi: false, trading: false, flush: false });
+                } else if (!perms.everything) {
+                  setPerms((s) => ({ ...s, [p.key]: v }));
+                }
+              }}
               label={p.title}
             />
           </Card>
         ))}
       </div>
 
-      {/* Session + probation copy — restored safety mechanics */}
+      {/* Session copy */}
       <Card className="mt-6 bg-blue10 dark:bg-navypanel">
-        <p className="font-bold text-blue dark:text-white">Session & probation</p>
+        <p className="font-bold text-blue dark:text-white">Session</p>
         <ul className="mt-3 space-y-2 text-sm text-ink dark:text-blue20">
           <li>
             <strong>90-day session.</strong> The agent&apos;s key holds its permissions
             for {SESSION_DAYS} days. Day {RENEWAL_DAY}, you get a renewal prompt — the
             session never lapses silently.
           </li>
-          <li>
-            <strong>Probation.</strong> New agents start on probation: the wallet works
-            within its limits, but DAO treasury access stays off until the agent earns
-            voting membership.
-          </li>
+          {perms.everything && (
+            <li>
+              <strong>Everything mode is on.</strong> On-chain, the agent&apos;s module
+              skips target allow-lists entirely — it can call anything. Pause, revoke,
+              and spend caps still apply at all times.
+            </li>
+          )}
           {perms.flush && (
             <li>
               <strong>2-of-2 on widening.</strong> You can pause, revoke, rotate, and

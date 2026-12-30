@@ -1,6 +1,6 @@
-export type AgentStatus = "Active" | "Paused" | "Revoked" | "Probation";
+export type AgentStatus = "Active" | "Paused" | "Revoked";
 
-export type PermissionKey = "daos" | "defi" | "trading" | "flush";
+export type PermissionKey = "everything" | "daos" | "defi" | "trading" | "flush";
 
 export interface AgentBalances {
   crdd: number;
@@ -18,7 +18,6 @@ export interface AgentWallet {
   permissions: Record<PermissionKey, boolean>;
   dailyCap: number; // CRDD per day
   sessionExpiresAt: number; // unix ms
-  probation: boolean;
   createdAt: number;
   actions: AgentAction[];
   balances?: AgentBalances;
