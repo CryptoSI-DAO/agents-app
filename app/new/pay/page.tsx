@@ -103,6 +103,10 @@ function PayInner() {
       ? (feeCrdd / CRDD_PER_ETH_ARB).toFixed(6)
       : null;
   const insufficient = feeRaw !== null && crddBalance !== null && crddBalance < feeRaw;
+  // Carl's rule: the self-serve mint drip is only offered to wallets holding
+  // under 1,500 testnet CRDD (covers "none") — it's a bootstrap for empty
+  // wallets, not an unlimited faucet.
+  const canMint = crddBalance !== null && crddBalance < 1_500n * 10n ** 18n;
 
   async function payOnchain() {
     setState("signing");
@@ -212,7 +216,7 @@ function PayInner() {
           outputs: [],
         }] as const,
         functionName: "mint",
-        args: [from, 250_000n * 10n ** 18n],
+        args: [from, 2_000n * 10n ** 18n],
       });
       const h = await w.sendTransaction({ account: from, to: crdd, data });
       setMintState("pending");
@@ -331,37 +335,46 @@ function PayInner() {
               </Pill>
               {insufficient && (
                 net === "testnet" ? (
-                  <div className="rounded-xl border border-blue20 bg-blue10 p-3 dark:border-blue20/50 dark:bg-navy">
-                    {chainOk ? (
-                      <>
-                        <Pill
-                          onClick={() => void mintTestCrdd()}
-                          disabled={mintState === "signing" || mintState === "pending"}
-                          className="w-full"
-                        >
-                          {mintState === "signing"
-                            ? "Confirm in wallet…"
-                            : mintState === "pending"
-                            ? "Minting…"
-                            : mintState === "done"
-                            ? "Minted ✓ — refresh happens automatically"
-                            : mintState === "failed"
-                            ? "Mint failed — try again"
-                            : "Mint 250,000 testnet CRDD"}
-                        </Pill>
-                        <p className="mt-2 text-xs text-ink/60 dark:text-blue20/80">
-                          Testnet CRDD is play-money minted permissionlessly to your
-                          guardian wallet — one tap, no value, just gas. 250k covers
-                          ~15 onboarding fees.
+                  canMint ? (
+                    <div className="rounded-xl border border-blue20 bg-blue10 p-3 dark:border-blue20/50 dark:bg-navy">
+                      {chainOk ? (
+                        <>
+                          <Pill
+                            onClick={() => void mintTestCrdd()}
+                            disabled={mintState === "signing" || mintState === "pending"}
+                            className="w-full"
+                          >
+                            {mintState === "signing"
+                              ? "Confirm in wallet…"
+                              : mintState === "pending"
+                              ? "Minting…"
+                              : mintState === "done"
+                              ? "Minted ✓ — 2,000 added to your wallet"
+                              : mintState === "failed"
+                              ? "Mint failed — try again"
+                              : "Mint 2,000 testnet CRDD"}
+                          </Pill>
+                          <p className="mt-2 text-xs text-ink/60 dark:text-blue20/80">
+                            One drip of 2,000 play-money per wallet for balances under
+                            1,500 — just gas. The onboarding fee is higher, so top up
+                            further via the DAO forum after your drip.
+                          </p>
+                        </>
+                      ) : (
+                        <p className="text-xs text-ink/70 dark:text-blue20">
+                          Connect your guardian wallet to {sepolia.name} first — then you
+                          can mint testnet CRDD right here with one tap.
                         </p>
-                      </>
-                    ) : (
-                      <p className="text-xs text-ink/70 dark:text-blue20">
-                        Connect your guardian wallet to {sepolia.name} first — then you
-                        can mint testnet CRDD right here with one tap.
-                      </p>
-                    )}
-                  </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-blue20 bg-blue10 p-3 text-xs text-ink/70 dark:border-blue20/50 dark:bg-navy dark:text-blue20">
+                      You hold {(Number((crddBalance ?? 0n) / 10n ** 12n) / 1e6).toLocaleString()} testnet
+                      CRDD. The self-serve drip (2,000) is one-per-wallet for balances
+                      under 1,500 and you&apos;ve used yours — ask in the DAO forum for
+                      more testnet CRDD to cover the fee.
+                    </div>
+                  )
                 ) : (
                   <a
                     href="/get-crdd"
