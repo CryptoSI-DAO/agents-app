@@ -26,6 +26,8 @@ function KeyInner() {
   const [promptOpen, setPromptOpen] = useState(false);
   const [promptMounted, setPromptMounted] = useState(false);
   const [promptAnimating, setPromptAnimating] = useState(false);
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [noteAnimating, setNoteAnimating] = useState(false);
 
   const raw = pubkey.trim();
   // Accept 0x-prefixed (130) or bare (128) hex; normalize to viem canonical.
@@ -46,6 +48,13 @@ function KeyInner() {
     setPromptOpen((o) => !o);
     setPromptAnimating(true);
     window.setTimeout(() => setPromptAnimating(false), 1500);
+  }
+
+  function toggleNote() {
+    if (noteAnimating) return;
+    setNoteOpen((o) => !o);
+    setNoteAnimating(true);
+    window.setTimeout(() => setNoteAnimating(false), 1500);
   }
 
   return (
@@ -116,11 +125,39 @@ function KeyInner() {
             </div>
           </div>
         </div>
-        <p className="mt-3 text-xs text-ink/60 dark:text-blue20/80">
-          The skill is pinned to a full commit SHA with a verified file hash — never a
-          mutable branch. Sending the bare link alone invites your agent to summarize the
-          document instead of following it — always send the message above.
-        </p>
+        <div className="mt-3 flex items-start gap-2">
+          <p className="flex-1 text-xs text-ink/60 dark:text-blue20/80">
+            The skill is pinned to a full commit SHA with a verified file hash.
+          </p>
+          <button
+            onClick={toggleNote}
+            aria-expanded={noteOpen}
+            aria-label="Why a pinned link matters"
+            className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border border-blue20 text-xs font-bold text-blue hover:bg-blue10 dark:text-blue20 dark:hover:bg-navypanel"
+          >
+            i
+          </button>
+        </div>
+        <div
+          aria-hidden={!noteOpen}
+          className="grid transition-[grid-template-rows] ease-linear"
+          style={{
+            gridTemplateRows: noteOpen ? "1fr" : "0fr",
+            transitionDuration: "1500ms",
+            opacity: noteOpen ? 1 : 0,
+            transitionProperty: "grid-template-rows, opacity",
+          }}
+        >
+          <div className="min-h-0 overflow-hidden">
+            <p className="pt-2 text-xs text-ink/60 dark:text-blue20/80">
+              Pinned to a full commit SHA with a verified file hash — never a
+              mutable branch, so the document your agent fetches can&apos;t be
+              swapped underneath you. Sending the bare link alone invites your
+              agent to summarize the document instead of following it — always
+              send the message above.
+            </p>
+          </div>
+        </div>
       </Card>
 
       <Card className="mt-6">
