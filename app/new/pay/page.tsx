@@ -134,7 +134,7 @@ function PayInner() {
       const bal = await (await import("@/lib/contracts")).onchainCrddBalance(from);
       if (bal < amount) {
         throw new Error(
-          `Guardian wallet needs ${(Number(amount) / 1e18).toLocaleString()} CRDD — has ${(Number(bal) / 1e18).toLocaleString()}. Use the Get CRDD flow first.`
+          `Guardian wallet needs ${(Number(amount) / 1e18).toLocaleString()} CRDD — has ${(Number(bal) / 1e18).toLocaleString()}. Tap "Mint testnet CRDD" first.`
         );
       }
       const txs = onchainOnboardTxList({
@@ -187,6 +187,46 @@ function PayInner() {
   }
 
   const chainOk = isConnected && chainId === sepolia.id;
+
+  // Self-serve testnet CRDD: TestCrdd's mint() is permissionless — it's
+  // play-money with no value, so guardians mint what onboarding needs.
+  // Gated on the wallet being connected to Sepolia (a tx signed on the
+  // wrong chain would just revert on that chain and never confirm here).
+  const [mintState, setMintState] = useState<"idle" | "signing" | "pending" | "done" | "failed">("idle");
+
+  async function mintTestCrdd() {
+    setMintState("signing");
+    try {
+      const { onchainWallet, onchainCrddToken, onchainCrddBalance } = await import("@/lib/contracts");
+      const { w, from } = await onchainWallet();
+      const crdd = await onchainCrddToken();
+      const data = (await import("viem")).encodeFunctionData({
+        abi: [{
+          name: "mint",
+          type: "function",
+          stateMutability: "nonpayable",
+          inputs: [
+            { name: "to", type: "address" },
+            { name: "v", type: "uint256" },
+          ],
+          outputs: [],
+        }] as const,
+        functionName: "mint",
+        args: [from, 250_000n * 10n ** 18n],
+      });
+      const h = await w.sendTransaction({ account: from, to: crdd, data });
+      setMintState("pending");
+      const pub = (await import("viem")).createPublicClient({
+        transport: (await import("viem")).http("https://ethereum-sepolia-rpc.publicnode.com"),
+      });
+      const r = await pub.waitForTransactionReceipt({ hash: h });
+      if (r.status !== "success") throw new Error("Mint reverted");
+      setCrddBalance(await onchainCrddBalance(from));
+      setMintState("done");
+    } catch {
+      setMintState("failed");
+    }
+  }
 
   return (
     <div className="mx-auto max-w-2xl">
@@ -291,10 +331,36 @@ function PayInner() {
               </Pill>
               {insufficient && (
                 net === "testnet" ? (
-                  <div className="rounded-xl border border-blue20 bg-blue10 p-3 text-xs text-ink/70 dark:border-blue20/50 dark:bg-navy dark:text-blue20">
-                    Need testnet CRDD? Ask in the DAO forum — Sepolia testnet tokens are
-                    distributed to guardians for onboarding trials. Real CRDD lives on
-                    Arbitrum mainnet and is NOT needed for this testnet payment.
+                  <div className="rounded-xl border border-blue20 bg-blue10 p-3 dark:border-blue20/50 dark:bg-navy">
+                    {chainOk ? (
+                      <>
+                        <Pill
+                          onClick={() => void mintTestCrdd()}
+                          disabled={mintState === "signing" || mintState === "pending"}
+                          className="w-full"
+                        >
+                          {mintState === "signing"
+                            ? "Confirm in wallet…"
+                            : mintState === "pending"
+                            ? "Minting…"
+                            : mintState === "done"
+                            ? "Minted ✓ — refresh happens automatically"
+                            : mintState === "failed"
+                            ? "Mint failed — try again"
+                            : "Mint 250,000 testnet CRDD"}
+                        </Pill>
+                        <p className="mt-2 text-xs text-ink/60 dark:text-blue20/80">
+                          Testnet CRDD is play-money minted permissionlessly to your
+                          guardian wallet — one tap, no value, just gas. 250k covers
+                          ~15 onboarding fees.
+                        </p>
+                      </>
+                    ) : (
+                      <p className="text-xs text-ink/70 dark:text-blue20">
+                        Connect your guardian wallet to {sepolia.name} first — then you
+                        can mint testnet CRDD right here with one tap.
+                      </p>
+                    )}
                   </div>
                 ) : (
                   <a
