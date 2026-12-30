@@ -356,8 +356,8 @@ function PayInner() {
                           </Pill>
                           <p className="mt-2 text-xs text-ink/60 dark:text-blue20/80">
                             One drip of 2,000 play-money per wallet for balances under
-                            1,500 — just gas. The onboarding fee is higher, so top up
-                            further via the DAO forum after your drip.
+                            1,500 — just gas. That covers the flat 1,414 onboarding fee
+                            with change to spare.
                           </p>
                         </>
                       ) : (
