@@ -287,7 +287,7 @@ function CeremonyDialog({
         </div>
 
         <label htmlFor="confirm-phrase" className="mt-5 block text-sm font-semibold text-ink dark:text-white">
-          Type <span className="font-mono">I understand</span> to continue
+          Type <span className="font-mono">I understand</span> to continue <span className="font-normal text-ink/60 dark:text-blue20">(capitalisation doesn&apos;t matter)</span>
         </label>
         <input
           id="confirm-phrase"

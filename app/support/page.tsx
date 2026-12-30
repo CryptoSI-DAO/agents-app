@@ -99,13 +99,14 @@ export default function SupportPage() {
 
       <div className="mt-10 grid gap-4 sm:grid-cols-2">
         <Card className="flex flex-col">
-          <p className="font-bold text-blue dark:text-white">GitBook</p>
+          <p className="font-bold text-blue dark:text-white">Documentation</p>
           <p className="mt-2 flex-1 text-sm text-ink/70 dark:text-blue20">
-            Documentation, guardian guides, and smart-account specs.
+            The how-it-works guide above and this FAQ are the current docs —
+            expanded guides are on the way.
           </p>
-          <Pill variant="outline" className="mt-4 self-start" disabled>
-            Docs coming soon
-          </Pill>
+          <a href="/support#how" className="mt-4 self-start">
+            <Pill variant="outline">Read the guide</Pill>
+          </a>
         </Card>
         <Card className="flex flex-col">
           <p className="font-bold text-blue dark:text-white">Discord</p>
