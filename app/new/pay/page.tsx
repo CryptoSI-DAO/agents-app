@@ -120,8 +120,11 @@ function PayInner() {
       const salt = BigInt(Date.now());
       const safeTx = onchainDeploySafeTx(agentAddress, salt);
       const h0 = await w.sendTransaction({ account: from, ...safeTx });
+      // Receipt MUST be waited on the same chain the tx was signed for
+      // (Sepolia) — a mainnet RPC literal here never sees the hash and hangs
+      // the payment flow after the user has already signed.
       const pub = (await import("viem")).createPublicClient({
-        transport: (await import("viem")).http("https://eth.llamarpc.com"),
+        transport: (await import("viem")).http("https://ethereum-sepolia-rpc.publicnode.com"),
       });
       const r0 = await pub.waitForTransactionReceipt({ hash: h0 });
       if (r0.status !== "success") throw new Error("Safe deployment reverted");
