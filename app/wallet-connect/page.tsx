@@ -20,10 +20,21 @@ export default function WalletConnectPage() {
   const [mounted, setMounted] = useState(false);
   const [connectErr, setConnectErr] = useState<string | null>(null);
   const [agentCount, setAgentCount] = useState(0);
+  // Mobile Safari/Chrome have no injected provider — the injected row is a dead
+  // end there. MetaMask's recommended pattern: deep-link into their in-app
+  // browser, where this same page reconnects via normal injected connect.
+  const [mmDeepLink, setMmDeepLink] = useState<string | null>(null);
 
   useEffect(() => {
     setMounted(true);
     setAgentCount(loadAgents().length);
+    const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    const hasInjected = Boolean((window as { ethereum?: unknown }).ethereum);
+    if (mobile && !hasInjected) {
+      setMmDeepLink(
+        `https://metamask.app.link/dapp/${window.location.host}${window.location.pathname}`
+      );
+    }
   }, []);
 
   // Write-through: the dashboard reads the guardian from localStorage.
@@ -139,7 +150,29 @@ export default function WalletConnectPage() {
         Choose a wallet to sign guardian policies and manage your agent accounts.
       </p>
       <div className="mt-8 grid gap-3 sm:grid-cols-2">
-        {connectors.map((c) => (
+        {mmDeepLink && (
+          <a
+            href={mmDeepLink}
+            className="flex items-center gap-4 rounded-card border border-blue20 bg-white p-5 text-left transition-colors hover:bg-blue10 dark:border-blue20/50 dark:bg-navypanel dark:hover:bg-navypanel-hover sm:col-span-2"
+          >
+            <span
+              aria-hidden
+              className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#f6851b]/10 text-xl"
+            >
+              🦊
+            </span>
+            <span>
+              <p className="font-bold text-blue dark:text-white">MetaMask</p>
+              <p className="mt-1 text-sm text-ink/70 dark:text-blue20">
+                You&apos;re on mobile — tap to continue inside the MetaMask app,
+                then hit Connect there.
+              </p>
+            </span>
+          </a>
+        )}
+        {connectors
+          .filter((c) => !(mmDeepLink && c.type === "injected"))
+          .map((c) => (
           <button
             key={c.uid}
             disabled={isPending}
@@ -166,9 +199,9 @@ export default function WalletConnectPage() {
         {!walletConnectConfigured && (
           <div className="rounded-card border border-dashed border-blue20 p-5 text-left sm:col-span-2">
             <p className="text-sm text-ink/60 dark:text-blue20/80">
-              Mobile QR connect (WalletConnect) activates once a free project ID
-              from cloud.walletconnect.com is set as
-              NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID.
+              On mobile? The MetaMask option above opens this site inside the
+              MetaMask app. Any other wallet works from its own in-app browser —
+              or desktop, where browser extensions are detected automatically.
             </p>
           </div>
         )}
