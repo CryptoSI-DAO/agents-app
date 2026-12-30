@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { CHAINS, SESSION_DAYS, RENEWAL_DAY, type PermissionKey } from "@/lib/types";
+import { CHAINS, CHAINS_TESTNET, SESSION_DAYS, RENEWAL_DAY, type PermissionKey } from "@/lib/types";
 import { Pill, Card } from "@/components/ui";
 
 const PERMISSIONS: { key: PermissionKey; title: string; desc: string }[] = [
@@ -17,10 +17,14 @@ function OptionsInner() {
   const params = useSearchParams();
   const runtime = params.get("runtime") ?? "hermes";
   const pubkey = params.get("key") ?? "";
+  const net = params.get("net") === "mainnet" ? "mainnet" : "testnet";
+  // Testnet mode (the only live mode) offers testnet chains only — mainnet
+  // names would be a lie until mainnet onboarding ships.
+  const CHAIN_OPTIONS = net === "testnet" ? CHAINS_TESTNET : CHAINS;
 
   const [name, setName] = useState("");
   // Allowed-networks multi-select: ALL ticked by default (additive model).
-  const [chains, setChains] = useState<string[]>([...CHAINS]);
+  const [chains, setChains] = useState<string[]>([...CHAIN_OPTIONS]);
   const [perms, setPerms] = useState<Record<PermissionKey, boolean>>({
     daos: false,
     defi: false,
@@ -39,12 +43,14 @@ function OptionsInner() {
   return (
     <div className="mx-auto max-w-3xl">
       <Link
-        href={`/new/key?runtime=${runtime}`}
+        href={`/new/key?runtime=${runtime}&net=${net}`}
         className="text-sm font-semibold text-blue hover:underline dark:text-blue20"
       >
         ← Back
       </Link>
-      <p className="mt-6 text-sm font-semibold text-ink/60 dark:text-blue20">Step 3 of 4</p>
+      <p className="mt-6 text-sm font-semibold text-ink/60 dark:text-blue20">
+        Step 3 of 4 · <span className="capitalize">{net}</span>
+      </p>
       <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-blue dark:text-white">
         Select options
       </h1>
@@ -68,17 +74,17 @@ function OptionsInner() {
         <div className="flex items-center justify-between gap-3">
           <p className="text-sm font-semibold text-ink dark:text-white">Chains</p>
           <button
-            onClick={() => setChains([...CHAINS])}
+            onClick={() => setChains([...CHAIN_OPTIONS])}
             className="rounded-full border border-blue20 px-3 py-1 text-xs font-semibold text-blue transition-colors hover:bg-blue10 dark:text-blue20 dark:hover:bg-navypanel"
           >
-            {chains.length === CHAINS.length ? "All selected ✓" : `Add all (${CHAINS.length - chains.length} missing)`}
+            {chains.length === CHAIN_OPTIONS.length ? "All selected ✓" : `Add all (${CHAIN_OPTIONS.length - chains.length} missing)`}
           </button>
         </div>
         <p className="mt-1 text-sm text-ink/70 dark:text-blue20">
           Networks your agent is allowed to operate on.
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
-          {CHAINS.map((c) => {
+          {CHAIN_OPTIONS.map((c) => {
             const on = chains.includes(c);
             return (
               <label
@@ -187,6 +193,7 @@ function OptionsInner() {
               chains: JSON.stringify(chains),
               perms: JSON.stringify(perms),
               guardian: guardianAddr.trim(),
+              net,
             });
             window.location.href = `/new/pay?${q.toString()}`;
           }}

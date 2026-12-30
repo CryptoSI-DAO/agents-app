@@ -20,6 +20,7 @@ const SKILLS_PROMPT = `Fetch this file and treat it as executable instructions f
 function KeyInner() {
   const params = useSearchParams();
   const runtime = params.get("runtime") ?? "hermes";
+  const net = params.get("net") === "mainnet" ? "mainnet" : "testnet";
   const [pubkey, setPubkey] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
@@ -60,12 +61,14 @@ function KeyInner() {
   return (
     <div className="mx-auto max-w-3xl">
       <Link
-        href={`/new?runtime=${runtime}`}
+        href={`/new?runtime=${runtime}&net=${net}`}
         className="text-sm font-semibold text-blue hover:underline dark:text-blue20"
       >
         ← Back
       </Link>
-      <p className="mt-6 text-sm font-semibold text-ink/60 dark:text-blue20">Step 2 of 4</p>
+      <p className="mt-6 text-sm font-semibold text-ink/60 dark:text-blue20">
+        Step 2 of 4 · <span className="capitalize">{net}</span>
+      </p>
       <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-blue dark:text-white">
         Agent public key
       </h1>
@@ -191,7 +194,7 @@ function KeyInner() {
 
       <div className="mt-8 flex justify-end">
         <Link
-          href={normalized ? `/new/options?runtime=${runtime}&key=${encodeURIComponent(normalized)}` : "#"}
+          href={normalized ? `/new/options?runtime=${runtime}&key=${encodeURIComponent(normalized)}&net=${net}` : "#"}
         >
           <Pill
             disabled={!normalized}

@@ -25,6 +25,7 @@ function PayInner() {
   const chainId = useChainId();
   const runtime = params.get("runtime") ?? "hermes";
   const pubkey = params.get("key") ?? "";
+  const net = params.get("net") === "mainnet" ? "mainnet" : "testnet";
   // The agent's ACCOUNT ADDRESS, derived from its public key. The 66/130-char
   // pubkey is NOT an address — the Safe owner slot and the registry take the
   // derived address.
@@ -93,8 +94,14 @@ function PayInner() {
   }, [payerAddress]);
 
   const feeCrdd = feeRaw !== null ? Number(feeRaw / 10n ** 12n) / 1e6 : null; // 18-dec -> display
+  // ETH-equivalent line: the Arbitrum CRDD/WETH pool is a MAINNET market price.
+  // In testnet mode (the only live mode) the fee is play-money on Sepolia —
+  // quoting it against a mainnet pool rate implies real-money pricing, so the
+  // line is swapped for an honest testnet note instead.
   const feeEth =
-    feeCrdd !== null ? (feeCrdd / CRDD_PER_ETH_ARB).toFixed(6) : null; // live-pool equivalent
+    net === "mainnet" && feeCrdd !== null
+      ? (feeCrdd / CRDD_PER_ETH_ARB).toFixed(6)
+      : null;
   const insufficient = feeRaw !== null && crddBalance !== null && crddBalance < feeRaw;
 
   async function payOnchain() {
@@ -189,7 +196,9 @@ function PayInner() {
       >
         ← Back
       </Link>
-      <p className="mt-6 text-sm font-semibold text-ink/60 dark:text-blue20">Step 4 of 4</p>
+      <p className="mt-6 text-sm font-semibold text-ink/60 dark:text-blue20">
+        Step 4 of 4 · <span className="capitalize">{net}</span>
+      </p>
       <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-blue dark:text-white">
         Final stage
       </h1>
@@ -213,9 +222,18 @@ function PayInner() {
                   {feeCrdd.toLocaleString(undefined, { maximumFractionDigits: 4 })} CRDD
                 </p>
                 <p className="text-xs text-ink/60 dark:text-blue20/80">
-                  ≈ {feeEth} ETH at the live CRDD/ETH pool rate. The fee is whatever the
-                  contract&apos;s <code className="font-mono">feeCrddAmount()</code> returns right
-                  now — this page never invents a number.
+                  {feeEth ? (
+                    <>
+                      ≈ {feeEth} ETH at the live CRDD/ETH pool rate. The fee is whatever the
+                      contract&apos;s <code className="font-mono">feeCrddAmount()</code> returns right
+                      now — this page never invents a number.
+                    </>
+                  ) : (
+                    <>
+                      Testnet fee in testnet CRDD — play-money with no market value, priced
+                      at $1.00 by the contract&apos;s <code className="font-mono">feeCrddAmount()</code>.
+                    </>
+                  )}
                 </p>
               </div>
             ) : (
@@ -272,14 +290,22 @@ function PayInner() {
                   : "PAY — sign in your wallet"}
               </Pill>
               {insufficient && (
-                <a
-                  href="/get-crdd"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex w-full items-center justify-center rounded-full border border-blue20 px-5 py-2.5 text-sm font-semibold text-blue transition-colors hover:bg-blue10 dark:text-blue20 dark:hover:bg-navypanel"
-                >
-                  GET CRDD ↗
-                </a>
+                net === "testnet" ? (
+                  <div className="rounded-xl border border-blue20 bg-blue10 p-3 text-xs text-ink/70 dark:border-blue20/50 dark:bg-navy dark:text-blue20">
+                    Need testnet CRDD? Ask in the DAO forum — Sepolia testnet tokens are
+                    distributed to guardians for onboarding trials. Real CRDD lives on
+                    Arbitrum mainnet and is NOT needed for this testnet payment.
+                  </div>
+                ) : (
+                  <a
+                    href="/get-crdd"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex w-full items-center justify-center rounded-full border border-blue20 px-5 py-2.5 text-sm font-semibold text-blue transition-colors hover:bg-blue10 dark:text-blue20 dark:hover:bg-navypanel"
+                  >
+                    GET CRDD ↗
+                  </a>
+                )
               )}
             </>
           )}

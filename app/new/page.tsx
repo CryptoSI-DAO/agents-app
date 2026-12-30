@@ -110,7 +110,7 @@ export default function NewWalletPage() {
             COMING SOON
           </span>
         ) : (
-          <Link href={runtime ? `/new/key?runtime=${runtime}` : "#"}>
+          <Link href={runtime ? `/new/key?runtime=${runtime}&net=${net}` : "#"}>
             <Pill disabled={!runtime}>Create agent wallet</Pill>
           </Link>
         )}
