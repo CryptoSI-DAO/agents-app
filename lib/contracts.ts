@@ -196,7 +196,7 @@ export const SAFE_SETUP_ABI = [
       { name: "fallbackHandler", type: "address" },
       { name: "paymentToken", type: "address" },
       { name: "payment", type: "uint256" },
-      { name: "paymentReceiver", type: "address payable" },
+      { name: "paymentReceiver", type: "address" },
     ],
     outputs: [],
   },
