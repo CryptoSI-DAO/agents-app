@@ -274,8 +274,9 @@ function PayInner() {
                     </>
                   ) : (
                     <>
-                      Testnet fee in testnet CRDD — play-money with no market value, priced
-                      at $1.00 by the contract&apos;s <code className="font-mono">feeCrddAmount()</code>.
+                      Flat 1,414 testnet CRDD — play-money with no market value.
+                      Mainnet mode will price the fee at a calculated $1 via the
+                      live CRDD rate.
                     </>
                   )}
                 </p>
