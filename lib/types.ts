@@ -79,11 +79,9 @@ export const CHAINS = [
   "Tron",
 ] as const;
 
-// Testnet onboarding (the only live mode): only chains that actually exist on
-// testnet infrastructure with faucets. Mainnet list above is for the
-// COMING-SOON mainnet mode.
+// Testnet onboarding (the only live mode): Ethereum Sepolia ONLY — the chain
+// where TestCrdd, FeeRouter and AgentRegistry are deployed (Carl: no multiple
+// sepolias). Mainnet list above is for the COMING-SOON mainnet mode.
 export const CHAINS_TESTNET = [
   "Sepolia",
-  "Arbitrum Sepolia",
-  "Base Sepolia",
 ] as const;
