@@ -265,21 +265,13 @@ function PayInner() {
                 <p className="font-mono text-lg font-bold text-ink dark:text-white">
                   {feeCrdd.toLocaleString(undefined, { maximumFractionDigits: 4 })} CRDD
                 </p>
-                <p className="text-xs text-ink/60 dark:text-blue20/80">
-                  {feeEth ? (
-                    <>
-                      ≈ {feeEth} ETH at the live CRDD/ETH pool rate. The fee is whatever the
-                      contract&apos;s <code className="font-mono">feeCrddAmount()</code> returns right
-                      now — this page never invents a number.
-                    </>
-                  ) : (
-                    <>
-                      Flat 1,414 testnet CRDD — play-money with no market value.
-                      Mainnet mode will price the fee at a calculated $1 via the
-                      live CRDD rate.
-                    </>
-                  )}
-                </p>
+                {feeEth && (
+                  <p className="text-xs text-ink/60 dark:text-blue20/80">
+                    ≈ {feeEth} ETH at the live CRDD/ETH pool rate. The fee is whatever the
+                    contract&apos;s <code className="font-mono">feeCrddAmount()</code> returns right
+                    now — this page never invents a number.
+                  </p>
+                )}
               </div>
             ) : (
               <p className="mt-2 font-mono text-sm text-ink/60 dark:text-blue20">Reading fee…</p>
