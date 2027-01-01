@@ -219,6 +219,12 @@ export const SAFE_FACTORY_ABI = [
 export const SAFE_SINGLETON = env.NEXT_PUBLIC_SAFE_SINGLETON as Address | undefined;
 export const SAFE_FACTORY = env.NEXT_PUBLIC_SAFE_FACTORY as Address | undefined;
 
+/** The live SafeProxyFactory address (for decoding deploy receipts). */
+export async function onchainSafeFactory(): Promise<Address> {
+  if (!SAFE_FACTORY) throw new Error("Safe factory not configured");
+  return SAFE_FACTORY;
+}
+
 /**
  * Tx 0 of onchain onboarding: deploy the agent's Safe — agent key as SOLE
  * owner, threshold 1 (the guardian is never an owner). saltNonce = timestamp.
@@ -284,6 +290,40 @@ export function onchainOnboardTxList(opts: {
         args: [opts.safe, opts.amount],
       }),
     },
+    {
+      to: CONTRACTS.registry,
+      value: 0n,
+      data: encodeFunctionData({
+        abi: AGENT_REGISTRY_ABI,
+        functionName: "createAgent",
+        args: [
+          opts.safe,
+          opts.name,
+          opts.mandateURI,
+          opts.agentKey,
+          opts.sessionExpiry,
+          opts.perTxCapWei,
+          opts.dailyCapWei,
+          opts.unrestricted,
+        ],
+      }),
+    },
+  ];
+}
+
+/** Registration-only tx list (fee already settled for this Safe — resume). */
+export function onchainRegisterOnlyTxList(opts: {
+  safe: Address;
+  name: string;
+  mandateURI: string;
+  agentKey: Address;
+  sessionExpiry: bigint;
+  perTxCapWei: bigint;
+  dailyCapWei: bigint;
+  unrestricted: boolean;
+}) {
+  if (!CONTRACTS) throw new Error("onchain mode not configured");
+  return [
     {
       to: CONTRACTS.registry,
       value: 0n,

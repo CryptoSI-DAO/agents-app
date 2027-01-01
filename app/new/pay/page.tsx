@@ -61,6 +61,7 @@ function PayInner() {
   const [txHash, setTxHash] = useState<string>("");
   const [safeAddress, setSafeAddress] = useState<string>("");
   const [err, setErr] = useState<string>("");
+  const [progress, setProgress] = useState<string>("");
 
   // Mode + live chain reads. There is NO demo fallback: if the deployment is
   // not onchain-configured this page refuses to take payments (was: silently
@@ -117,53 +118,128 @@ function PayInner() {
       if (MODE !== "onchain") throw new Error("not in onchain mode");
       if (!agentAddress) throw new Error("Agent public key missing or invalid");
       const { w, from } = await onchainWallet();
-
-      // tx 0: deploy the agent Safe (agent key sole owner)
-      const salt = BigInt(Date.now());
-      const safeTx = onchainDeploySafeTx(agentAddress, salt);
-      const h0 = await w.sendTransaction({ account: from, ...safeTx });
-      // Receipt MUST be waited on the same chain the tx was signed for
-      // (Sepolia) — a mainnet RPC literal here never sees the hash and hangs
-      // the payment flow after the user has already signed.
+      const c = await import("@/lib/contracts");
       const pub = (await import("viem")).createPublicClient({
         transport: (await import("viem")).http("https://ethereum-sepolia-rpc.publicnode.com"),
       });
-      const r0 = await pub.waitForTransactionReceipt({ hash: h0 });
-      if (r0.status !== "success") throw new Error("Safe deployment reverted");
-      // derive proxy address from the deployment receipt logs
-      const log = r0.logs.find((l) => l.topics.length > 0);
-      // SafeProxy emits ProxyCreation(address) — proxy address is the first topic word
-      const proxyTopic = log?.topics[1] as `0x${string}` | undefined;
-      const safeAddr = (proxyTopic && ("0x" + proxyTopic.slice(26))) as `0x${string}`;
 
-      // tx 1+2: approve + payInCRDD fee, then registration (createAgent
-      // reverts if fee unverified). Amount = live feeCrddAmount() read.
-      const amount = await (await import("@/lib/contracts")).onchainFeeCrdd();
-      const crdd = await (await import("@/lib/contracts")).onchainCrddToken();
-      const bal = await (await import("@/lib/contracts")).onchainCrddBalance(from);
-      if (bal < amount) {
-        throw new Error(
-          `Guardian wallet needs ${(Number(amount) / 1e18).toLocaleString()} CRDD — has ${(Number(bal) / 1e18).toLocaleString()}. Tap "Mint testnet CRDD" first.`
-        );
+      // RESUME (device): reuse a Safe this guardian+agent pair already
+      // deployed on this device — retries never deploy fresh, never
+      // double-charge. A Safe that already paid registers for free.
+      const RESUME_KEY = `csi-onboard-resume:${from}:${agentAddress}`;
+      let safeAddr = null as `0x${string}` | null;
+      let alreadyPaid = false;
+      let h0 = "" as `0x${string}`;
+      // Resume sources: explicit ?safe=0x… URL param first (recovery for
+      // Safes deployed before resume keys existed), then device storage.
+      const prior = params.get("safe") || (typeof window !== "undefined" ? window.localStorage.getItem(RESUME_KEY) : null);
+      if (prior && /^0x[0-9a-fA-F]{40}$/.test(prior)) {
+        const code = await pub.getBytecode({ address: prior as `0x${string}` });
+        if (code && code !== "0x") {
+          safeAddr = prior as `0x${string}`;
+          alreadyPaid = (await c.onchainIsPaid(safeAddr)) as boolean;
+          setProgress("1/4 · Reusing your previously deployed Safe…");
+        }
       }
-      const txs = onchainOnboardTxList({
-        safe: safeAddr,
-        crdd,
-        amount,
-        name: name || "Agent",
-        mandateURI: "ipfs://pending",
-        agentKey: agentAddress,
-        sessionExpiry: unrestricted ? 2n ** 64n - 1n : BigInt(Date.now() + 90 * 86400000) * 1_000_000n,
-        perTxCapWei: unrestricted ? 2n ** 256n - 1n : 500_000_000_000_000_000n,
-        dailyCapWei: unrestricted ? 2n ** 256n - 1n : 500_000_000_000_000_000n,
-        unrestricted,
-      });
+      if (!safeAddr) {
+        setProgress("1/4 · Deploying the agent Safe…");
+        // tx 0: deploy the agent Safe (agent key sole owner)
+        const salt = BigInt(Date.now());
+        const safeTx = onchainDeploySafeTx(agentAddress, salt);
+        h0 = await w.sendTransaction({ account: from, ...safeTx });
+        // Receipt MUST be waited on the same chain the tx was signed for
+        // (Sepolia) — a mainnet RPC literal here never sees the hash and
+        // hangs the payment flow after the user has already signed.
+        const r0 = await pub.waitForTransactionReceipt({ hash: h0 });
+        if (r0.status !== "success") throw new Error("Safe deployment reverted");
+        // Derive the proxy by decoding ProxyCreation — NEVER "first log in
+        // receipt". setup() in the same tx emits AddedOwner/etc. whose first
+        // indexed topic is the FACTORY address — that got picked as the
+        // "Safe" on 2027-01-01: fee paid for the wrong address, registration
+        // never matched, and every retry re-deployed + re-charged. The loop.
+        const { decodeEventLog } = await import("viem");
+        // Safe v1.4.1 ProxyFactory: event ProxyCreation(address indexed singleton, address proxy)
+        // — proxy is NON-indexed (in data); verified against Carl's receipt.
+        const PROXY_CREATION_ABIS = [
+          [
+            { type: "event", name: "ProxyCreation", inputs: [{ name: "singleton", type: "address", indexed: true }, { name: "proxy", type: "address", indexed: false }] },
+          ],
+          [
+            { type: "event", name: "ProxyCreation", inputs: [{ name: "proxy", type: "address", indexed: false }] },
+          ],
+        ] as const;
+        const ZERO = "0x0000000000000000000000000000000000000000" as const;
+        const FACTORY = (await c.onchainSafeFactory()).toLowerCase();
+        for (const abi of PROXY_CREATION_ABIS) {
+          for (const l of [...r0.logs].reverse()) {
+            if (l.address.toLowerCase() !== FACTORY) continue;
+            try {
+              const ev = decodeEventLog({ abi, data: l.data, topics: l.topics as [`0x${string}`] });
+              const p = (ev.args as { proxy?: `0x${string}` }).proxy;
+              if (p && p.toLowerCase() !== ZERO) { safeAddr = p; break; }
+            } catch { /* not this event shape */ }
+          }
+          if (safeAddr) break;
+        }
+        if (!safeAddr) {
+          throw new Error("Could not read the deployed Safe address — stopped BEFORE any payment. Nothing was charged.");
+        }
+        window.localStorage.setItem(RESUME_KEY, safeAddr);
+      }
+      setProgress(
+        alreadyPaid
+          ? "2/4 · Fee already settled for this Safe — skipping payment (no double charge)…"
+          : "1/4 · Agent Safe deployed — proceeding to the fee…"
+      );
+
+      let txs: { to: `0x${string}`; value: bigint; data: `0x${string}` }[];
+      if (alreadyPaid) {
+        setProgress("2/4 · Fee already settled for this Safe — skipping payment (no double charge)…");
+        txs = c.onchainRegisterOnlyTxList({
+          safe: safeAddr,
+          name: name || "Agent",
+          mandateURI: "ipfs://pending",
+          agentKey: agentAddress,
+          sessionExpiry: unrestricted ? 2n ** 64n - 1n : BigInt(Date.now() + 90 * 86400000) * 1_000_000n,
+          perTxCapWei: unrestricted ? 2n ** 256n - 1n : 500_000_000_000_000_000n,
+          dailyCapWei: unrestricted ? 2n ** 256n - 1n : 500_000_000_000_000_000n,
+          unrestricted,
+        });
+      } else {
+        setProgress("2/4 · Approving the CRDD fee…");
+        const amount = await c.onchainFeeCrdd();
+        const crdd = await c.onchainCrddToken();
+        const bal = await c.onchainCrddBalance(from);
+        if (bal < amount) {
+          throw new Error(
+            `Guardian wallet needs ${(Number(amount) / 1e18).toLocaleString()} CRDD — has ${(Number(bal) / 1e18).toLocaleString()}. Tap "Mint testnet CRDD" first.`
+          );
+        }
+        txs = c.onchainOnboardTxList({
+          safe: safeAddr,
+          crdd,
+          amount,
+          name: name || "Agent",
+          mandateURI: "ipfs://pending",
+          agentKey: agentAddress,
+          sessionExpiry: unrestricted ? 2n ** 64n - 1n : BigInt(Date.now() + 90 * 86400000) * 1_000_000n,
+          perTxCapWei: unrestricted ? 2n ** 256n - 1n : 500_000_000_000_000_000n,
+          dailyCapWei: unrestricted ? 2n ** 256n - 1n : 500_000_000_000_000_000n,
+          unrestricted,
+        });
+      }
       const hashes: string[] = [];
+      const labels = alreadyPaid
+        ? ["3/4 · Registering the agent — no payment involved"]
+        : ["2/4 · Approving the CRDD fee", "3/4 · Paying the 1,414 CRDD fee", "4/4 · Registering the agent (last step!)"];
+      let i = 0;
       for (const t of txs) {
+        setProgress(labels[i] ?? labels[labels.length - 1]);
         const h = await w.sendTransaction({ account: from, to: t.to, data: t.data, value: t.value });
         const r = await pub.waitForTransactionReceipt({ hash: h });
         if (r.status !== "success") throw new Error("Transaction reverted on-chain");
         hashes.push(h);
+        i++;
       }
       setTxHash(hashes[hashes.length - 1] ?? h0);
       setSafeAddress(safeAddr);
@@ -191,6 +267,8 @@ function PayInner() {
       setState("confirmed");
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Wallet rejected or chain error");
+      // Progress survives an error — the guardian sees exactly how far the
+      // flow got (and whether a fee already landed) before retrying.
       setState("rejected");
     }
   }
@@ -400,11 +478,19 @@ function PayInner() {
           {state === "rejected" && (
             <>
               <div className="rounded-xl border border-danger-light px-4 py-3 text-sm text-danger-light dark:border-danger-dark dark:text-danger-dark">
-                {err || "Signature rejected or RPC error. Nothing was charged — try again."}
+                {err || "Signature rejected or RPC error."}
+                {progress && (
+                  <div className="mt-2 font-mono text-xs opacity-80">{progress}</div>
+                )}
               </div>
               <Pill onClick={() => setState("ready")} className="w-full">
-                Retry payment
+                {progress?.includes("settled") ? "Retry registration — no new payment" : progress?.includes("2/4 · Paying") ? "Retry — fee already paid, will not charge again" : "Retry"}
               </Pill>
+              {safeAddress && (
+                <p className="text-center text-xs text-ink/60 dark:text-blue20/80">
+                  Your Safe <span className="font-mono">{safeAddress.slice(0, 10)}…{safeAddress.slice(-6)}</span> is deployed and keeps its state — a retry reuses it.
+                </p>
+              )}
             </>
           )}
           {state === "confirmed" && (
