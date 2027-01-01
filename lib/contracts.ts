@@ -134,6 +134,26 @@ export type OnchainAgent = {
   onboardedAt: bigint;
 };
 
+/** All agents registered on-chain right now (live registry roster). */
+export async function onchainRoster(): Promise<(OnchainAgent & { safe: Address })[]> {
+  const reg = CONTRACTS!.registry;
+  const roster: Address[] = (await publicClient().readContract({
+    address: reg,
+    abi: AGENT_REGISTRY_ABI,
+    functionName: "roster",
+  })) as Address[];
+  const out: (OnchainAgent & { safe: Address })[] = [];
+  for (const safe of roster) {
+    try {
+      const a = await onchainGetAgent(safe);
+      out.push({ ...a, safe });
+    } catch {
+      /* skip unreadable entries rather than failing the whole roster */
+    }
+  }
+  return out;
+}
+
 export async function onchainGetAgent(safe: Address): Promise<OnchainAgent> {
   // Solidity named struct return → viem wraps it as { agent: {...} }
   const r = (await publicClient().readContract({

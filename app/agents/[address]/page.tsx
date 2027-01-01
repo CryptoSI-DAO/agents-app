@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAccount, useSignMessage } from "wagmi";
 import { loadAgents, saveAgents } from "@/lib/store";
+import type { AgentStatus } from "@/lib/types";
 import type { AgentAction, AgentWallet, PermissionKey } from "@/lib/types";
 import { Pill, Card, StatusChip } from "@/components/ui";
 import { FullAddress } from "@/components/FullAddress";
@@ -30,6 +31,49 @@ export default function AgentDetailPage() {
     const list = loadAgents();
     setAgents(list);
     if (list.length > 0) setSelected(list[0].address);
+    // On-chain truth sync: anything registered in the live Registry appears
+    // in manage even if this device never completed the local flow (or
+    // cleared its storage). Registry is the source of truth.
+    (async () => {
+      try {
+        const { onchainRoster } = await import("@/lib/contracts");
+        const roster = await onchainRoster();
+        const local = loadAgents();
+        const known = new Set(local.map((a) => a.address.toLowerCase()));
+        const additions: AgentWallet[] = roster
+          .filter((r) => !known.has(r.safe.toLowerCase()))
+          .map((r) => ({
+            address: r.safe,
+            name: r.name || "Agent",
+            agentKey: r.agentKey,
+            guardian: r.guardian,
+            runtime: "hermes" as const,
+            chain: "Ethereum",
+            chains: ["Ethereum"],
+            status: (r.status === 2 ? "Active" : r.status === 1 ? "Paused" : "Revoked") as AgentStatus,
+            permissions: { everything: false, daos: false, defi: false, trading: false, flush: false },
+            dailyCap: 500,
+            sessionExpiresAt: Date.now() + 90 * 86400000,
+            createdAt: Number(r.onboardedAt) * 1000,
+            balances: { crdd: 0, eth: 0, usdc: 0 },
+            actions: [
+              {
+                ts: Number(r.onboardedAt) * 1000,
+                label: "Synced from on-chain Registry",
+                status: "Confirmed",
+              },
+            ],
+          }));
+        if (additions.length > 0) {
+          const merged = [...local, ...additions];
+          setAgents(merged);
+          saveAgents(merged);
+          if (!selected) setSelected(additions[0].address);
+        }
+      } catch {
+        /* offchain-configured builds or RPC hiccup — local list still shows */
+      }
+    })();
   }, []);
 
   if (agents === null) return null;
