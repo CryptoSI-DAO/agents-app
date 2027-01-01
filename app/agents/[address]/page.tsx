@@ -5,17 +5,10 @@ import Link from "next/link";
 import { useAccount, useSignMessage } from "wagmi";
 import { loadAgents, saveAgents } from "@/lib/store";
 import type { AgentStatus } from "@/lib/types";
-import type { AgentAction, AgentWallet, PermissionKey } from "@/lib/types";
+import type { AgentAction, AgentWallet } from "@/lib/types";
 import { Pill, Card, StatusChip } from "@/components/ui";
 import { FullAddress } from "@/components/FullAddress";
 import { CHAINS, RENEWAL_DAY } from "@/lib/types";
-
-const PERMISSION_DEFS: { key: PermissionKey; title: string; desc: string; chainBound: boolean }[] = [
-  { key: "daos", title: "DAOs", desc: "Governance voting and proposal execution", chainBound: false },
-  { key: "defi", title: "DeFi", desc: "Lending, staking, and liquidity protocols", chainBound: false },
-  { key: "trading", title: "Trading", desc: "Token swaps within guardian limits", chainBound: false },
-  { key: "flush", title: "Flush to guardian wallet", desc: "Route idle funds to your guardian address", chainBound: false },
-];
 
 export default function AgentDetailPage() {
   const [agents, setAgents] = useState<AgentWallet[] | null>(null);
@@ -65,7 +58,7 @@ export default function AgentDetailPage() {
               chains: ["Ethereum"],
               status: chainStatus,
               permissions: { everything: unlimited, daos: false, defi: false, trading: false, flush: false },
-              dailyCap: dailyCap > 0 && dailyCap < 2 ** 53 ? dailyCap / 1e18 : 0.5, // wei → ETH, module truth
+              dailyCap: 0, // unlimited agents: display-only, caps shown as Unlimited
               sessionExpiresAt: expiresAt > 0 && expiresAt < 2 ** 53 ? expiresAt * 1000 : Date.now() + 90 * 86400000,
               onchainUnlimited: unlimited,
               createdAt: Number(r.onboardedAt) * 1000,
@@ -80,15 +73,13 @@ export default function AgentDetailPage() {
             });
           } else if (
             unlimited !== (existing.onchainUnlimited ?? false) ||
-            chainStatus !== existing.status ||
-            (dailyCap > 0 && dailyCap < 2 ** 53 && Math.abs(existing.dailyCap - dailyCap / 1e18) > 1e-9)
+            chainStatus !== existing.status
           ) {
-            // heal stale display records (old units, defaults, paused elsewhere)
+            // heal stale display records (mode flips, paused/revoked elsewhere)
             healed.push({
               ...existing,
               onchainUnlimited: unlimited,
               status: chainStatus,
-              dailyCap: dailyCap > 0 && dailyCap < 2 ** 53 ? dailyCap / 1e18 : existing.dailyCap,
               permissions: { ...existing.permissions, everything: unlimited },
             });
           }
@@ -289,40 +280,10 @@ export default function AgentDetailPage() {
             <div className="mt-3 rounded-xl border border-blue20 bg-blue10 px-4 py-3 dark:bg-navy">
               <p className="text-sm font-bold text-ink dark:text-white">Everything mode — on-chain</p>
               <p className="mt-1 text-xs text-ink/60 dark:text-blue20">
-                Module skips per-target allow-lists. Caps, expiry, pause and revoke still bind. Granular toggles below are display-only until per-category bundles ship.
+                Module skips per-target allow-lists — the agent can call anything. Caps, expiry, pause and revoke still bind.
               </p>
             </div>
           )}
-          <div className="mt-3 space-y-3">
-            {!PERMISSION_DEFS.some((p) => p.chainBound) && (
-              <p className="text-xs text-ink/50 dark:text-blue20/70">
-                Display-only until per-category on-chain bundles ship. Everything mode (banner above) is the live control surface today.
-              </p>
-            )}
-            {PERMISSION_DEFS.map((p) => (
-              <div
-                key={p.key}
-                className="flex items-center justify-between gap-3 rounded-xl border border-blue20 px-4 py-3 dark:border-blue20/50"
-              >
-                <div>
-                  <p className="text-sm font-semibold text-ink dark:text-white">{p.title}</p>
-                  <p className="text-xs text-ink/60 dark:text-blue20">{p.desc}</p>
-                </div>
-                <Toggle
-                  on={agent.permissions[p.key]}
-                  disabled={agent.status === "Revoked" || !p.chainBound}
-                  label={p.title}
-                  onChange={(v) => {
-                    // Display-only until per-category bundles ship (toggles render
-                    // disabled). When bundles land: narrowing → guardian
-                    // removeTarget; widening → 2-of-2 widenAllowTarget.
-                    void v;
-                  }}
-                />
-              </div>
-            ))}
-          </div>
-
           {/* Spend + session */}
           <div className="mt-6 grid gap-4 sm:grid-cols-2">
             <div className="rounded-xl bg-blue10 p-4 dark:bg-navy">
@@ -369,29 +330,6 @@ export default function AgentDetailPage() {
             </div>
           </div>
 
-          {/* Flush address */}
-          {agent.permissions.flush && (
-            <div className="mt-4 rounded-xl border border-blue20 p-4 dark:border-blue20/50">
-              <p className="text-xs font-semibold text-ink/60 dark:text-blue20">
-                Flush destination (routing config — saved when the sweep flow ships)
-              </p>
-              <input
-                defaultValue={agent.flushAddress ?? ""}
-                disabled={agent.status === "Revoked"}
-                placeholder="Guardian wallet address (0x…)"
-                aria-label="Guardian wallet address for flush routing"
-                onBlur={(e) => {
-                  const v = e.target.value.trim();
-                  if (/^0x[a-fA-F0-9]{40}$/.test(v) && v !== (agent.flushAddress ?? "")) {
-                    // routing preference for the future sweep flow — local for now
-                    mutate((a) => ({ ...a, flushAddress: v }));
-                    setNotice("Flush destination saved locally — it applies when the sweep flow ships.");
-                  }
-                }}
-                className="mt-2 w-full rounded-lg border border-blue20 bg-white px-3 py-2 font-mono text-sm break-all dark:bg-navypanel dark:text-white"
-              />
-            </div>
-          )}
         </Card>
 
         {/* Activity */}
@@ -497,34 +435,6 @@ export default function AgentDetailPage() {
 
 const FLUSH_PHRASE = "FLUSH";
 
-function Toggle({
-  on,
-  onChange,
-  label,
-  disabled,
-}: {
-  on: boolean;
-  onChange: (v: boolean) => void;
-  label: string;
-  disabled?: boolean;
-}) {
-  return (
-    <button
-      role="switch"
-      aria-checked={on}
-      aria-label={label}
-      disabled={disabled}
-      onClick={() => onChange(!on)}
-      className={`relative h-7 w-12 shrink-0 rounded-full transition-colors disabled:opacity-45 ${
-        on ? "bg-blue" : "bg-blue20 dark:bg-navypanel-hover"
-      }`}
-    >
-      <span
-        className={`absolute top-1 size-5 rounded-full bg-white transition-all ${on ? "left-6" : "left-1"}`}
-      />
-    </button>
-  );
-}
 
 
 function FlushDeleteConfirm({
