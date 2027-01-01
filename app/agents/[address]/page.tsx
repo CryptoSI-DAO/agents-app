@@ -36,39 +36,63 @@ export default function AgentDetailPage() {
     // cleared its storage). Registry is the source of truth.
     (async () => {
       try {
-        const { onchainRoster } = await import("@/lib/contracts");
+        const { onchainRoster, onchainSession, onchainUnrestricted } = await import("@/lib/contracts");
         const roster = await onchainRoster();
         const local = loadAgents();
         const known = new Set(local.map((a) => a.address.toLowerCase()));
-        const additions: AgentWallet[] = roster
-          .filter((r) => !known.has(r.safe.toLowerCase()))
-          .map((r) => ({
-            address: r.safe,
-            name: r.name || "Agent",
-            agentKey: r.agentKey,
-            guardian: r.guardian,
-            runtime: "hermes" as const,
-            chain: "Ethereum",
-            chains: ["Ethereum"],
-            status: (r.status === 2 ? "Active" : r.status === 1 ? "Paused" : "Revoked") as AgentStatus,
-            permissions: { everything: false, daos: false, defi: false, trading: false, flush: false },
-            dailyCap: 500,
-            sessionExpiresAt: Date.now() + 90 * 86400000,
-            createdAt: Number(r.onboardedAt) * 1000,
-            balances: { crdd: 0, eth: 0, usdc: 0 },
-            actions: [
-              {
-                ts: Number(r.onboardedAt) * 1000,
-                label: "Synced from on-chain Registry",
-                status: "Confirmed",
-              },
-            ],
-          }));
-        if (additions.length > 0) {
-          const merged = [...local, ...additions];
-          setAgents(merged);
-          saveAgents(merged);
-          if (!selected) setSelected(additions[0].address);
+        const additions: AgentWallet[] = [];
+        const healed: AgentWallet[] = [];
+        for (const r of roster) {
+          // module-reported truth: Everything mode + live session caps/expiry
+          let unlimited = false;
+          let expiresAt = 0;
+          let dailyCap = 0;
+          try {
+            unlimited = await onchainUnrestricted(r.module);
+            const s = await onchainSession(r.module);
+            expiresAt = Number(s.expiresAt);
+            dailyCap = Number(s.dailyCap);
+          } catch {
+            /* module read hiccup — fall back to registry fields */
+          }
+          const existing = local.find((a) => a.address.toLowerCase() === r.safe.toLowerCase());
+          if (!existing) {
+            additions.push({
+              address: r.safe,
+              name: r.name || "Agent",
+              runtime: "hermes" as const,
+              chain: "Ethereum",
+              chains: ["Ethereum"],
+              status: (r.status === 2 ? "Active" : r.status === 1 ? "Paused" : "Revoked") as AgentStatus,
+              permissions: { everything: unlimited, daos: false, defi: false, trading: false, flush: false },
+              dailyCap: 500,
+              sessionExpiresAt: expiresAt > 0 && expiresAt < 2 ** 53 ? expiresAt * 1000 : Date.now() + 90 * 86400000,
+              onchainUnlimited: unlimited,
+              createdAt: Number(r.onboardedAt) * 1000,
+              balances: { crdd: 0, eth: 0, usdc: 0 },
+              actions: [
+                {
+                  ts: Number(r.onboardedAt) * 1000,
+                  label: "Synced from on-chain Registry",
+                  status: "Confirmed",
+                },
+              ],
+            });
+          } else if (unlimited !== (existing.onchainUnlimited ?? false)) {
+            // heal stale display records (e.g. pre-unlimited defaults)
+            healed.push({ ...existing, onchainUnlimited: unlimited, permissions: { ...existing.permissions, everything: unlimited } });
+          }
+        }
+        let next = local;
+        if (additions.length > 0) next = [...next, ...additions];
+        if (healed.length > 0) {
+          const healMap = new Map(healed.map((h) => [h.address.toLowerCase(), h]));
+          next = next.map((a) => healMap.get(a.address.toLowerCase()) ?? a);
+        }
+        if (next !== local) {
+          setAgents(next);
+          saveAgents(next);
+          if (!selected && additions.length > 0) setSelected(additions[0].address);
         }
       } catch {
         /* offchain-configured builds or RPC hiccup — local list still shows */
@@ -224,6 +248,14 @@ export default function AgentDetailPage() {
 
           {/* Permissions */}
           <p className="mt-6 text-sm font-bold text-ink dark:text-white">Permissions</p>
+          {agent.onchainUnlimited && (
+            <div className="mt-3 rounded-xl border border-blue20 bg-blue10 px-4 py-3 dark:bg-navy">
+              <p className="text-sm font-bold text-ink dark:text-white">Everything mode — on-chain</p>
+              <p className="mt-1 text-xs text-ink/60 dark:text-blue20">
+                Module skips per-target allow-lists. Caps, expiry, pause and revoke still bind. Granular toggles below are display-only until per-category bundles ship.
+              </p>
+            </div>
+          )}
           <div className="mt-3 space-y-3">
             {PERMISSION_DEFS.map((p) => (
               <div
@@ -236,7 +268,7 @@ export default function AgentDetailPage() {
                 </div>
                 <Toggle
                   on={agent.permissions[p.key]}
-                  disabled={agent.status === "Revoked"}
+                  disabled={agent.status === "Revoked" || !!agent.onchainUnlimited}
                   label={p.title}
                   onChange={(v) => {
                     const was = agent.permissions[p.key];
@@ -256,21 +288,25 @@ export default function AgentDetailPage() {
             <div className="rounded-xl bg-blue10 p-4 dark:bg-navy">
               <p className="text-xs font-semibold text-ink/60 dark:text-blue20">Daily spend limit</p>
               <div className="mt-2 flex items-center gap-2">
-                <input
-                  type="number"
-                  min={0}
-                  value={agent.dailyCap}
-                  disabled={agent.status === "Revoked"}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (v < agent.dailyCap) {
-                      mutate((a) => ({ ...a, dailyCap: v }), `Daily cap tightened to ${v} CRDD`);
-                    } else if (v > agent.dailyCap) {
-                      setPendingWiden({ kind: "cap" });
-                    }
-                  }}
-                  className="w-28 rounded-lg border border-blue20 bg-white px-3 py-1.5 font-mono text-sm dark:bg-navypanel dark:text-white"
-                />
+                {agent.onchainUnlimited ? (
+                  <span className="font-mono text-sm text-ink dark:text-white">Unlimited</span>
+                ) : (
+                  <input
+                    type="number"
+                    min={0}
+                    value={agent.dailyCap}
+                    disabled={agent.status === "Revoked"}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (v < agent.dailyCap) {
+                        mutate((a) => ({ ...a, dailyCap: v }), `Daily cap tightened to ${v} CRDD`);
+                      } else if (v > agent.dailyCap) {
+                        setPendingWiden({ kind: "cap" });
+                      }
+                    }}
+                    className="w-28 rounded-lg border border-blue20 bg-white px-3 py-1.5 font-mono text-sm dark:bg-navypanel dark:text-white"
+                  />
+                )}
                 <span className="text-xs text-ink/60 dark:text-blue20">CRDD / day</span>
               </div>
               <p className="mt-2 text-xs text-ink/60 dark:text-blue20">
@@ -280,10 +316,12 @@ export default function AgentDetailPage() {
             <div className="rounded-xl bg-blue10 p-4 dark:bg-navy">
               <p className="text-xs font-semibold text-ink/60 dark:text-blue20">Session key</p>
               <p className="mt-1 font-mono text-sm text-ink dark:text-white">
-                Expires in {daysLeft}d
+                {agent.onchainUnlimited ? "No expiry (on-chain)" : `Expires in ${daysLeft}d`}
               </p>
               <p className="mt-1 text-xs text-ink/60 dark:text-blue20">
-                90-day sessions · renewal prompt at day {RENEWAL_DAY}
+                {agent.onchainUnlimited
+                  ? "Unlimited session — pause or revoke anytime"
+                  : `90-day sessions · renewal prompt at day ${RENEWAL_DAY}`}
               </p>
             </div>
           </div>

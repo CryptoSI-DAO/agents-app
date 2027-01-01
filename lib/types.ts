@@ -18,6 +18,8 @@ export interface AgentWallet {
   permissions: Record<PermissionKey, boolean>;
   dailyCap: number; // CRDD per day
   sessionExpiresAt: number; // unix ms
+  /** Module-reported Everything mode: caps/expiry display as unlimited (chain is truth). */
+  onchainUnlimited?: boolean;
   createdAt: number;
   actions: AgentAction[];
   balances?: AgentBalances;

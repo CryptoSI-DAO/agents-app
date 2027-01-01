@@ -139,6 +139,13 @@ export const AGENT_REGISTRY_ABI = [
 export const AGENT_SESSION_MODULE_ABI = [
   {
     type: "function",
+    name: "unrestricted",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "bool" }],
+  },
+  {
+    type: "function",
     name: "execute",
     stateMutability: "nonpayable",
     inputs: [

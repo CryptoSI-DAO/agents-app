@@ -154,6 +154,15 @@ export async function onchainRoster(): Promise<(OnchainAgent & { safe: Address }
   return out;
 }
 
+/** True when the module runs in Everything mode (allow-lists skipped). */
+export async function onchainUnrestricted(module: Address): Promise<boolean> {
+  return (await publicClient().readContract({
+    address: module,
+    abi: AGENT_SESSION_MODULE_ABI,
+    functionName: "unrestricted",
+  })) as boolean;
+}
+
 export async function onchainGetAgent(safe: Address): Promise<OnchainAgent> {
   // Solidity named struct return → viem wraps it as { agent: {...} }
   const r = (await publicClient().readContract({
