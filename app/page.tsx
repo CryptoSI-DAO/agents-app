@@ -152,6 +152,9 @@ export default function DashboardPage() {
                     Manage
                   </Pill>
                 </Link>
+                <Link href={`/prompts?safe=${a.address}`}>
+                  <Pill variant="outline">Prompts</Pill>
+                </Link>
                 <Link href={`/agents/${a.address}#danger`}>
                   <Pill variant="danger">Pause / remove</Pill>
                 </Link>

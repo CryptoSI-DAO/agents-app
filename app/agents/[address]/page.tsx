@@ -339,9 +339,14 @@ export default function AgentDetailPage() {
         <Card className="rise-in" style={{ animationDelay: "60ms" } as React.CSSProperties}>
           <div className="flex items-center justify-between">
             <p className="mono-label text-ink/55 dark:text-blue20/75">Recent activity</p>
-            <span className="text-xs font-semibold text-ink/60 dark:text-blue20">
-              {agent.chain}
-            </span>
+            <div className="flex items-center gap-3">
+              <Link href={`/prompts?safe=${agent.address}`} className="text-xs font-semibold text-blue hover:underline dark:text-blue20">
+                Prompt ideas →
+              </Link>
+              <span className="text-xs font-semibold text-ink/60 dark:text-blue20">
+                {agent.chain}
+              </span>
+            </div>
           </div>
           {agent.actions.length === 0 ? (
             <p className="mt-8 text-center text-sm text-ink/50 dark:text-blue20/60">

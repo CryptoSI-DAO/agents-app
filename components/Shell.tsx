@@ -8,6 +8,7 @@ import { ConnectButton } from "@/components/ConnectButton";
 const NAV = [
   { href: "/", label: "Dashboard" },
   { href: "/manage", label: "Manage Agent" },
+  { href: "/prompts", label: "Prompts" },
   { href: "/new", label: "New Agent Wallet" },
   { href: "/get-crdd", label: "Get CRDD" },
   { href: "/support", label: "Support" },

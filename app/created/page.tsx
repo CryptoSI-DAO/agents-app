@@ -92,6 +92,9 @@ function CreatedInner() {
         <Link href="/">
           <Pill>Return to dashboard</Pill>
         </Link>
+        <Link href="/prompts">
+          <Pill variant="outline">What to tell your agent</Pill>
+        </Link>
         <Link href="/new">
           <Pill variant="outline">Create another agent wallet</Pill>
         </Link>
