@@ -14,7 +14,7 @@ export default function NewWalletPage() {
       <Link href="/" className="text-sm font-semibold text-blue hover:underline dark:text-blue20">
         ← Back to home
       </Link>
-      <p className="mt-6 text-sm font-semibold text-ink/60 dark:text-blue20">Step 1 of 4</p>
+      <p className="mono-label text-signal">Step 1 of 4</p>
       <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-blue dark:text-white">
         New agent wallet
       </h1>

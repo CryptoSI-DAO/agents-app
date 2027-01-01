@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { loadAgents } from "@/lib/store";
 import type { AgentWallet } from "@/lib/types";
-import { Pill, Card, StatusChip } from "@/components/ui";
+import { Pill, Card, StatusChip, SectionLabel } from "@/components/ui";
 import { FullAddress } from "@/components/FullAddress";
 
 export default function DashboardPage() {
@@ -49,7 +49,8 @@ export default function DashboardPage() {
   if (agents.length === 0) {
     return (
       <div className="mx-auto max-w-2xl py-10 text-center md:py-16">
-        <h1 className="text-3xl font-extrabold tracking-tight text-blue md:text-4xl dark:text-white">
+        <p className="mono-label text-signal">CryptoSI DAO · Agent wallets</p>
+        <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-blue md:text-4xl dark:text-white">
           No agent wallets yet
         </h1>
         <p className="mx-auto mt-3 max-w-xl text-ink/70 dark:text-blue20">
@@ -66,20 +67,23 @@ export default function DashboardPage() {
         </div>
 
         <div className="mt-14 grid gap-4 text-left md:grid-cols-3">
-          <Card>
-            <p className="font-bold text-blue dark:text-white">Connect guardian wallet</p>
+          <Card className="rise-in">
+            <SectionLabel>01 · Custody</SectionLabel>
+            <p className="mt-2 font-bold text-blue dark:text-white">Connect guardian wallet</p>
             <p className="mt-2 text-sm text-ink/70 dark:text-blue20">
               Use your own wallet to sign guardian policies and retain full custody.
             </p>
           </Card>
-          <Card>
-            <p className="font-bold text-blue dark:text-white">Set spend limits</p>
+          <Card className="rise-in" style={{ animationDelay: "60ms" } as React.CSSProperties}>
+            <SectionLabel>02 · Limits</SectionLabel>
+            <p className="mt-2 font-bold text-blue dark:text-white">Set spend limits</p>
             <p className="mt-2 text-sm text-ink/70 dark:text-blue20">
-              Cap daily spend, choose approved tokens, and set agent permissions.
+              Cap daily spend in ETH — lowering is instant on-chain, raising needs your agent's co-signature.
             </p>
           </Card>
-          <Card>
-            <p className="font-bold text-blue dark:text-white">Monitor or pause anytime</p>
+          <Card className="rise-in" style={{ animationDelay: "120ms" } as React.CSSProperties}>
+            <SectionLabel>03 · Control</SectionLabel>
+            <p className="mt-2 font-bold text-blue dark:text-white">Monitor or pause anytime</p>
             <p className="mt-2 text-sm text-ink/70 dark:text-blue20">
               Review live transactions and rotate or revoke session keys in one click.
             </p>
@@ -149,7 +153,7 @@ export default function DashboardPage() {
                   </Pill>
                 </Link>
                 <Link href={`/agents/${a.address}#danger`}>
-                  <Pill variant="danger">Flush + Delete</Pill>
+                  <Pill variant="danger">Pause / remove</Pill>
                 </Link>
               </div>
 

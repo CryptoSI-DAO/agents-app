@@ -54,7 +54,7 @@ function OptionsInner() {
       >
         ← Back
       </Link>
-      <p className="mt-6 text-sm font-semibold text-ink/60 dark:text-blue20">
+      <p className="mono-label text-signal">
         Step 3 of 4 · <span className="capitalize">{net}</span>
       </p>
       <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-blue dark:text-white">

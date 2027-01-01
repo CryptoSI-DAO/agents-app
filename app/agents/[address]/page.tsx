@@ -277,8 +277,11 @@ export default function AgentDetailPage() {
           {/* Permissions */}
           <p className="mt-6 text-sm font-bold text-ink dark:text-white">Permissions</p>
           {agent.onchainUnlimited && (
-            <div className="mt-3 rounded-xl border border-blue20 bg-blue10 px-4 py-3 dark:bg-navy">
-              <p className="text-sm font-bold text-ink dark:text-white">Everything mode — on-chain</p>
+            <div className="mt-3 rounded-xl border border-signal/30 bg-gradient-to-br from-blue10 to-white px-4 py-3 dark:border-signal/25 dark:from-navypanel-hover dark:to-navypanel">
+              <p className="flex items-center gap-2 text-sm font-bold text-ink dark:text-white">
+                <span aria-hidden className="live-dot size-1.5 rounded-full bg-signal" />
+                Everything mode — on-chain
+              </p>
               <p className="mt-1 text-xs text-ink/60 dark:text-blue20">
                 Module skips per-target allow-lists — the agent can call anything. Caps, expiry, pause and revoke still bind.
               </p>
@@ -333,9 +336,9 @@ export default function AgentDetailPage() {
         </Card>
 
         {/* Activity */}
-        <Card>
+        <Card className="rise-in" style={{ animationDelay: "60ms" } as React.CSSProperties}>
           <div className="flex items-center justify-between">
-            <p className="text-sm font-bold text-ink dark:text-white">Recent activity</p>
+            <p className="mono-label text-ink/55 dark:text-blue20/75">Recent activity</p>
             <span className="text-xs font-semibold text-ink/60 dark:text-blue20">
               {agent.chain}
             </span>
