@@ -151,11 +151,19 @@ function OptionsInner() {
               on={perms[p.key]}
               onChange={(v) => {
                 if (p.key === "everything") {
-                  // Everything is exclusive: the granular toggles are moot
-                  // (on-chain the module skips allow-lists entirely).
-                  setPerms({ everything: v, daos: false, defi: false, trading: false, flush: false });
-                } else if (!perms.everything) {
-                  setPerms((s) => ({ ...s, [p.key]: v }));
+                  // Carl: Everything mirrors the three scope toggles — on
+                  // together, off together. Flush stays independent.
+                  setPerms((s) => ({ ...s, everything: v, daos: v, defi: v, trading: v }));
+                } else if (p.key === "flush") {
+                  // Flush is always independently toggleable.
+                  setPerms((s) => ({ ...s, flush: v }));
+                } else {
+                  setPerms((s) => {
+                    const next = { ...s, [p.key]: v };
+                    // Deselecting any scope toggle drops Everything.
+                    if (!v) next.everything = false;
+                    return next;
+                  });
                 }
               }}
               label={p.title}
