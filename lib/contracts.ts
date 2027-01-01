@@ -180,18 +180,19 @@ export async function onchainGetAgent(safe: Address): Promise<OnchainAgent> {
 }
 
 export async function onchainSession(module: Address) {
-  const s = (await publicClient().readContract({
+  // viem decodes multi-output views as a plain array — read positionally.
+  const r = (await publicClient().readContract({
     ...moduleFor(module),
     functionName: "getSession",
-  })) as unknown as {
-    sessionKey: Address;
-    expiresAt: bigint;
-    perTxCap: bigint;
-    dailyCap: bigint;
-    dailySpent: bigint;
-    active: boolean;
+  })) as unknown as [Address, bigint, bigint, bigint, bigint, boolean];
+  return {
+    sessionKey: r[0],
+    expiresAt: r[1],
+    perTxCap: r[2],
+    dailyCap: r[3],
+    dailySpent: r[4],
+    active: r[5],
   };
-  return s;
 }
 
 export async function onchainPauseState(module: Address) {
