@@ -15,6 +15,11 @@ export default function AgentDetailPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pendingFlush, setPendingFlush] = useState(false);
+  const [copiedAddr, setCopiedAddr] = useState(false);
+  const [holdingsOpen, setHoldingsOpen] = useState(false);
+  const [holdings, setHoldings] = useState<{ eth: bigint; tokens: { address: string; symbol: string; decimals: number; balance: bigint }[] } | null>(null);
+  const [holdingsLoading, setHoldingsLoading] = useState(false);
+  const [holdingsErr, setHoldingsErr] = useState<string | null>(null);
 
   useEffect(() => {
     const list = loadAgents();
@@ -163,6 +168,28 @@ export default function AgentDetailPage() {
     }
   }
 
+  /** ETH + every ERC-20 the Safe has received, live from the chain. */
+  async function openHoldings() {
+    setHoldingsOpen(true);
+    if (holdings || holdingsLoading) return;
+    setHoldingsLoading(true);
+    setHoldingsErr(null);
+    try {
+      const { MODE, onchainEthBalance, onchainTokenHoldings } = await import("@/lib/contracts");
+      if (MODE !== "onchain") {
+        setHoldingsErr("Balances read from the chain — on-chain mode required.");
+        return;
+      }
+      const addr = agent.address as `0x\${string}`;
+      const [eth, tokens] = await Promise.all([onchainEthBalance(addr), onchainTokenHoldings(addr)]);
+      setHoldings({ eth, tokens });
+    } catch (e) {
+      setHoldingsErr(e instanceof Error ? e.message : "Could not read balances from the chain.");
+    } finally {
+      setHoldingsLoading(false);
+    }
+  }
+
   return (
     <div>
       <Link href="/" className="text-sm font-semibold text-blue hover:underline dark:text-blue20">
@@ -201,7 +228,28 @@ export default function AgentDetailPage() {
                 <h2 className="text-lg font-extrabold text-blue dark:text-white">{agent.name}</h2>
                 <StatusChip status={agent.status} />
               </div>
-              <FullAddress address={agent.address} className="mt-1 text-ink/60 dark:text-blue20" />
+              <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                <FullAddress address={agent.address} className="text-ink/60 dark:text-blue20" />
+                <button
+                  onClick={() => {
+                    navigator.clipboard?.writeText(agent.address).then(() => {
+                      setCopiedAddr(true);
+                      setTimeout(() => setCopiedAddr(false), 2000);
+                    });
+                  }}
+                  className="rounded-full border border-blue20 px-2.5 py-0.5 text-xs font-semibold text-blue transition-colors hover:bg-blue10 dark:text-blue20 dark:hover:bg-navypanel"
+                  aria-label="Copy wallet address"
+                >
+                  {copiedAddr ? "Copied ✓" : "Copy"}
+                </button>
+                <button
+                  onClick={() => { void openHoldings(); }}
+                  className="rounded-full border border-blue20 px-2.5 py-0.5 text-xs font-semibold text-blue transition-colors hover:bg-blue10 dark:text-blue20 dark:hover:bg-navypanel"
+                  aria-label="View token holdings"
+                >
+                  Holdings
+                </button>
+              </div>
             </div>
           </div>
 
@@ -437,6 +485,72 @@ export default function AgentDetailPage() {
           }}
         />
       )}
+      {/* Holdings modal — internally scrollable */}
+      {holdingsOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-navy/60 sm:items-center sm:p-6"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${agent.name} holdings`}
+          onClick={() => setHoldingsOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-t-cardlg bg-white p-5 sm:rounded-cardlg dark:bg-navypanel"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-bold text-ink dark:text-white">{agent.name} — holdings</p>
+              <button
+                onClick={() => setHoldingsOpen(false)}
+                aria-label="Close"
+                className="rounded-full p-1.5 text-ink/50 hover:bg-blue10 dark:text-blue20 dark:hover:bg-navypanel-hover"
+              >
+                ✕
+              </button>
+            </div>
+            <p className="mono-label mt-1 text-ink/50 dark:text-blue20/70">Live from Sepolia</p>
+            <div className="mt-4 max-h-72 space-y-2 overflow-y-auto pr-1">
+              {holdingsLoading && (
+                <p className="py-6 text-center text-sm text-ink/50 dark:text-blue20/70">Reading the chain…</p>
+              )}
+              {holdingsErr && (
+                <p className="rounded-lg bg-blue10 p-3 text-xs text-danger-light dark:bg-navy dark:text-danger-dark">
+                  {holdingsErr}
+                </p>
+              )}
+              {holdings && (
+                <>
+                  <div className="flex items-center justify-between rounded-xl bg-blue10 px-4 py-3 dark:bg-navy">
+                    <span className="text-sm font-semibold text-ink dark:text-white">ETH</span>
+                    <span className="font-mono text-sm font-semibold text-ink dark:text-white">
+                      {fmtToken(holdings.eth, 18)}
+                    </span>
+                  </div>
+                  {holdings.tokens.map((t) => (
+                    <div key={t.address} className="flex items-center justify-between rounded-xl bg-blue10 px-4 py-3 dark:bg-navy">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-ink dark:text-white">{t.symbol}</p>
+                        <p className="truncate font-mono text-[10px] text-ink/45 dark:text-blue20/60">{t.address}</p>
+                      </div>
+                      <span className="font-mono text-sm font-semibold text-ink dark:text-white">
+                        {fmtToken(t.balance, t.decimals)}
+                      </span>
+                    </div>
+                  ))}
+                  {holdings.tokens.length === 0 && (
+                    <p className="py-4 text-center text-xs text-ink/50 dark:text-blue20/70">
+                      No other tokens yet — anything this Safe receives shows up here automatically.
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+            <p className="mt-3 text-[11px] text-ink/45 dark:text-blue20/60">
+              Tokens discovered from actual Transfer events to this Safe — no hardcoded list.
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -492,7 +606,7 @@ function FlushDeleteConfirm({
         <p className="mt-3 text-sm text-ink dark:text-blue20">
           This sweeps the agent&apos;s remaining balances to your guardian address and
           removes the wallet record. The agent keeps its identity and voting record.
-          Funds go to you, never to the DAO.
+          Deleting removes only this browser record — on-chain, Pause remains your hard stop.
         </p>
         {phase === "signing" ? (
           <div className="mt-5 rounded-xl border border-blue20 px-4 py-3 text-sm text-ink dark:border-blue20/50 dark:text-blue20">
@@ -544,4 +658,11 @@ function FlushDeleteConfirm({
       </div>
     </div>
   );
+}
+
+function fmtToken(w: bigint, decimals: number): string {
+  const base = 10n ** BigInt(decimals);
+  const whole = w / base;
+  const frac = (w % base).toString().padStart(decimals, "0").slice(0, 6).replace(/0+$/, "");
+  return frac ? `${whole.toLocaleString()}.${frac}` : whole.toLocaleString();
 }

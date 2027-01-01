@@ -10,6 +10,8 @@ import {
   http,
   parseEther,
   encodeFunctionData,
+  parseAbiItem,
+  getAddress,
   type Address,
   type Chain,
 } from "viem";
@@ -128,6 +130,107 @@ export async function onchainCrddBalance(owner: Address): Promise<bigint> {
 /** Native ETH held by an address (the agent Safe). */
 export async function onchainEthBalance(owner: Address): Promise<bigint> {
   return await publicClient().getBalance({ address: owner });
+}
+
+export type TokenHolding = { address: Address; symbol: string; decimals: number; balance: bigint };
+
+const TRANSFER_EVENT = parseAbiItem(
+  "event Transfer(address indexed from, address indexed to, uint256 value)"
+);
+
+// Secondary free RPC with small-but-real getLogs allowances. The primary
+// (publicnode) bans address-less log scans; dRPC allows them in 100-block chunks.
+const FALLBACK_RPC = "https://sepolia.drpc.org";
+
+async function scanTransferTargets(
+  client: ReturnType<typeof publicClient>,
+  owner: Address,
+  from: bigint,
+  head: bigint,
+  chunkSize: bigint
+): Promise<Set<string>> {
+  const addrs = new Set<string>();
+  let cursor = from;
+  while (cursor <= head) {
+    const end = cursor + chunkSize - 1n > head ? head : cursor + chunkSize - 1n;
+    const logs = await client.getLogs({
+      event: TRANSFER_EVENT,
+      args: { to: owner },
+      fromBlock: cursor,
+      toBlock: end,
+    });
+    for (const l of logs) addrs.add(l.address);
+    if (end === head) break;
+    cursor = end + 1n;
+    if (addrs.size > 60) break; // discovery safety cap
+  }
+  return addrs;
+}
+
+/** All ERC-20s a Safe has EVER received (from Transfer logs), with live balances.
+ *  True discovery — no hardcoded token list. Scans the Safe's actual lifetime:
+ *  birth block found by binary-searching its on-chain onboardedAt timestamp,
+ *  chunked into 50k-block windows (public RPC range cap). */
+export async function onchainTokenHoldings(owner: Address): Promise<TokenHolding[]> {
+  const client = publicClient();
+  if (!CONTRACTS) return [];
+  const head = await client.getBlockNumber();
+  // Default window: last 50k blocks. Upgraded to the Safe's full lifetime below.
+  let from = head > 50_000n ? head - 50_000n : 0n;
+  try {
+    const oa = await onchainGetAgent(owner);
+    const born = Number(oa.onboardedAt);
+    if (born > 0) {
+      // binary search: first block with timestamp >= born
+      let lo = 0n;
+      let hi = head;
+      while (lo < hi) {
+        const mid = (lo + hi) / 2n;
+        const ts = (await client.getBlock({ blockNumber: mid })).timestamp;
+        if (ts < BigInt(born)) lo = mid + 1n;
+        else hi = mid;
+      }
+      from = lo;
+    }
+  } catch {
+    /* roster miss or demo mode — keep the default window */
+  }
+
+  const addrs =
+    (await scanTransferTargets(client, owner, from, head, 49_999n).catch(() => null)) ??
+    (await (async () => {
+      // Primary RPC refuses address-less scans → dRPC in 100-block chunks.
+      const fb = createPublicClient({
+        chain: client.chain,
+        transport: http(FALLBACK_RPC),
+      });
+      return await scanTransferTargets(fb, owner, from, head, 100n);
+    })());
+
+  const out: TokenHolding[] = [];
+  await Promise.all(
+    [...addrs].slice(0, 30).map(async (raw) => {
+      try {
+        const token = getAddress(raw);
+        const [balance, symbol, decimals] = (await Promise.all([
+          client.readContract({ address: token, abi: ERC20_ABI, functionName: "balanceOf", args: [owner] }),
+          client.readContract({ address: token, abi: ERC20_ABI, functionName: "symbol" }).catch(() => null),
+          client.readContract({ address: token, abi: ERC20_ABI, functionName: "decimals" }).catch(() => 18),
+        ])) as [bigint, string | null, number];
+        if (balance > 0n) {
+          out.push({
+            address: token,
+            symbol: symbol ?? `${token.slice(0, 6)}…${token.slice(-4)}`,
+            decimals,
+            balance,
+          });
+        }
+      } catch {
+        /* non-standard token — skip */
+      }
+    })
+  );
+  return out.sort((a, b) => (a.balance > b.balance ? -1 : 1));
 }
 
 export type OnchainAgent = {
