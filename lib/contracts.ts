@@ -125,6 +125,11 @@ export async function onchainCrddBalance(owner: Address): Promise<bigint> {
   })) as bigint;
 }
 
+/** Native ETH held by an address (the agent Safe). */
+export async function onchainEthBalance(owner: Address): Promise<bigint> {
+  return await publicClient().getBalance({ address: owner });
+}
+
 export type OnchainAgent = {
   name: string;
   agentKey: Address;

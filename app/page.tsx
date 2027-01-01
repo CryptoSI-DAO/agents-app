@@ -12,6 +12,36 @@ export default function DashboardPage() {
 
   useEffect(() => {
     setAgents(loadAgents());
+    // Live balances: CRDD + ETH straight from the chain (USDC has no deployment
+    // on this chain — hiding it rather than showing a fake 0.00 tile).
+    (async () => {
+      try {
+        const { onchainRoster, onchainCrddBalance, onchainEthBalance } = await import("@/lib/contracts");
+        const roster = await onchainRoster();
+        const local = loadAgents();
+        const next = await Promise.all(
+          local.map(async (a) => {
+            const r = roster.find((x) => x.safe.toLowerCase() === a.address.toLowerCase());
+            if (!r) return a;
+            const [crdd, eth] = await Promise.all([
+              onchainCrddBalance(r.safe),
+              onchainEthBalance(r.safe),
+            ]);
+            return {
+              ...a,
+              balances: {
+                crdd: Number(crdd / 10n ** 18n),
+                eth: Number(eth) / 1e18,
+                usdc: 0,
+              },
+            };
+          })
+        );
+        setAgents(next);
+      } catch {
+        /* RPC hiccup — keep whatever we have */
+      }
+    })();
   }, []);
 
   if (agents === null) return null; // hydration guard
@@ -91,11 +121,10 @@ export default function DashboardPage() {
               </div>
 
               <div>
-                <p className="text-sm font-semibold text-ink dark:text-white">Top 3 tokens</p>
-                <div className="mt-2 grid grid-cols-3 gap-2 text-sm">
+                <p className="text-sm font-semibold text-ink dark:text-white">Balances (live on-chain)</p>
+                <div className="mt-2 grid grid-cols-2 gap-2 text-sm">
                   <Tok name="CRDD" amt={a.balances?.crdd ?? 0} />
                   <Tok name="ETH" amt={a.balances?.eth ?? 0} decimals />
-                  <Tok name="USDC" amt={a.balances?.usdc ?? 0} />
                 </div>
               </div>
 
@@ -124,7 +153,7 @@ export default function DashboardPage() {
                 </Link>
               </div>
 
-              {daysLeft <= 14 && a.status !== "Revoked" && (
+              {daysLeft <= 14 && a.status !== "Revoked" && !a.onchainUnlimited && (
                 <p className="rounded-xl bg-blue10 px-4 py-2 text-xs font-semibold text-blue dark:bg-navypanel-hover dark:text-blue20">
                   Session expires in {daysLeft} days — renewal prompt at day 83.
                 </p>

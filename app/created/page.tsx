@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Pill, Card } from "@/components/ui";
@@ -24,6 +24,20 @@ function CreatedInner() {
   })();
   const agents = typeof window !== "undefined" ? loadAgents() : [];
   const latest = agents[agents.length - 1];
+  const [feeLabel, setFeeLabel] = useState<string>("…");
+
+  // Fee straight from the FeeRouter — never hardcoded.
+  useEffect(() => {
+    (async () => {
+      try {
+        const { onchainFeeCrdd } = await import("@/lib/contracts");
+        const fee = await onchainFeeCrdd();
+        setFeeLabel(`${(Number(fee) / 1e18).toLocaleString()} CRDD`);
+      } catch {
+        setFeeLabel("settled on-chain");
+      }
+    })();
+  }, []);
 
   return (
     <div className="mx-auto max-w-2xl py-6 text-center">
@@ -59,7 +73,7 @@ function CreatedInner() {
         <dl className="mt-6 space-y-3 text-sm">
           <div className="flex justify-between gap-4">
             <dt className="text-ink/70 dark:text-blue20">Payment settled</dt>
-            <dd className="font-mono font-semibold text-ink dark:text-white">20 CRDD ($20.00)</dd>
+            <dd className="font-mono font-semibold text-ink dark:text-white">{feeLabel}</dd>
           </div>
           <div className="flex justify-between gap-4">
             <dt className="text-ink/70 dark:text-blue20">Allowed networks</dt>

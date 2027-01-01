@@ -42,7 +42,7 @@ const HOW = [
   },
   {
     title: "4 — Pay and go live",
-    body: "20 CRDD covers the wallet record (plus 10 more if you enable flush routing). The account is created only after the payment confirms on-chain. No countdowns — we wait for the chain.",
+    body: "The onboarding fee is set on-chain by the DAO treasury and shown live at checkout — the pay page reads it straight from the FeeRouter contract. The account is created only after the payment confirms on-chain. No countdowns — we wait for the chain.",
   },
   {
     title: "Who can do what",

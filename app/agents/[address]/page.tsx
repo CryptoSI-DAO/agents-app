@@ -10,21 +10,17 @@ import { Pill, Card, StatusChip } from "@/components/ui";
 import { FullAddress } from "@/components/FullAddress";
 import { CHAINS, RENEWAL_DAY } from "@/lib/types";
 
-const PERMISSION_DEFS: { key: PermissionKey; title: string; desc: string }[] = [
-  { key: "daos", title: "DAOs", desc: "Allow governance voting and proposal execution" },
-  { key: "defi", title: "DeFi", desc: "Enable lending, staking, and liquidity protocols" },
-  { key: "trading", title: "Trading", desc: "Permit token swaps within guardian limits" },
-  { key: "flush", title: "Flush to guardian wallet", desc: "Route idle funds to your guardian address" },
+const PERMISSION_DEFS: { key: PermissionKey; title: string; desc: string; chainBound: boolean }[] = [
+  { key: "daos", title: "DAOs", desc: "Governance voting and proposal execution", chainBound: false },
+  { key: "defi", title: "DeFi", desc: "Lending, staking, and liquidity protocols", chainBound: false },
+  { key: "trading", title: "Trading", desc: "Token swaps within guardian limits", chainBound: false },
+  { key: "flush", title: "Flush to guardian wallet", desc: "Route idle funds to your guardian address", chainBound: false },
 ];
 
 export default function AgentDetailPage() {
   const [agents, setAgents] = useState<AgentWallet[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [pendingWiden, setPendingWiden] = useState<{
-    kind: PermissionKey | "cap" | "flushAddr";
-    addr?: string;
-  } | null>(null);
   const [pendingFlush, setPendingFlush] = useState(false);
 
   useEffect(() => {
@@ -36,22 +32,26 @@ export default function AgentDetailPage() {
     // cleared its storage). Registry is the source of truth.
     (async () => {
       try {
-        const { onchainRoster, onchainSession, onchainUnrestricted } = await import("@/lib/contracts");
+        const { onchainRoster, onchainSession, onchainUnrestricted, onchainPauseState } = await import("@/lib/contracts");
         const roster = await onchainRoster();
         const local = loadAgents();
         const known = new Set(local.map((a) => a.address.toLowerCase()));
         const additions: AgentWallet[] = [];
         const healed: AgentWallet[] = [];
         for (const r of roster) {
-          // module-reported truth: Everything mode + live session caps/expiry
+          // module-reported truth: Everything mode + live session caps/expiry + live status
           let unlimited = false;
           let expiresAt = 0;
           let dailyCap = 0;
+          let chainStatus: AgentStatus = (r.status === 2 ? "Active" : r.status === 1 ? "Paused" : "Revoked");
           try {
             unlimited = await onchainUnrestricted(r.module);
             const s = await onchainSession(r.module);
             expiresAt = Number(s.expiresAt);
             dailyCap = Number(s.dailyCap);
+            const ps = await onchainPauseState(r.module);
+            if (ps.revoked) chainStatus = "Revoked";
+            else if (!s.active || ps.pausedBy !== 0) chainStatus = "Paused";
           } catch {
             /* module read hiccup — fall back to registry fields */
           }
@@ -63,9 +63,9 @@ export default function AgentDetailPage() {
               runtime: "hermes" as const,
               chain: "Ethereum",
               chains: ["Ethereum"],
-              status: (r.status === 2 ? "Active" : r.status === 1 ? "Paused" : "Revoked") as AgentStatus,
+              status: chainStatus,
               permissions: { everything: unlimited, daos: false, defi: false, trading: false, flush: false },
-              dailyCap: 500,
+              dailyCap: dailyCap > 0 && dailyCap < 2 ** 53 ? dailyCap / 1e18 : 0.5, // wei → ETH, module truth
               sessionExpiresAt: expiresAt > 0 && expiresAt < 2 ** 53 ? expiresAt * 1000 : Date.now() + 90 * 86400000,
               onchainUnlimited: unlimited,
               createdAt: Number(r.onboardedAt) * 1000,
@@ -78,9 +78,19 @@ export default function AgentDetailPage() {
                 },
               ],
             });
-          } else if (unlimited !== (existing.onchainUnlimited ?? false)) {
-            // heal stale display records (e.g. pre-unlimited defaults)
-            healed.push({ ...existing, onchainUnlimited: unlimited, permissions: { ...existing.permissions, everything: unlimited } });
+          } else if (
+            unlimited !== (existing.onchainUnlimited ?? false) ||
+            chainStatus !== existing.status ||
+            (dailyCap > 0 && dailyCap < 2 ** 53 && Math.abs(existing.dailyCap - dailyCap / 1e18) > 1e-9)
+          ) {
+            // heal stale display records (old units, defaults, paused elsewhere)
+            healed.push({
+              ...existing,
+              onchainUnlimited: unlimited,
+              status: chainStatus,
+              dailyCap: dailyCap > 0 && dailyCap < 2 ** 53 ? dailyCap / 1e18 : existing.dailyCap,
+              permissions: { ...existing.permissions, everything: unlimited },
+            });
           }
         }
         let next = local;
@@ -134,6 +144,33 @@ export default function AgentDetailPage() {
 
   const daysLeft = Math.max(0, Math.ceil((agent.sessionExpiresAt - Date.now()) / 86400000));
   const renewWindow = daysLeft <= 90 - RENEWAL_DAY;
+
+  /** Guardian-only rotate: renew expiry and/or tighten caps on-chain, then mirror locally. */
+  async function rotateOnChain(a: AgentWallet, updates: Partial<Pick<AgentWallet, "sessionExpiresAt" | "dailyCap">>): Promise<boolean> {
+    const { MODE, onchainGetAgent, onchainSession, onchainRotateSession } = await import("@/lib/contracts");
+    if (MODE !== "onchain") return true; // demo builds: local mirror only
+    try {
+      const oa = await onchainGetAgent(a.address as `0x${string}`);
+      const s = await onchainSession(oa.module);
+      const newExpiry = updates.sessionExpiresAt !== undefined
+        ? BigInt(Math.floor(updates.sessionExpiresAt / 1000))
+        : s.expiresAt;
+      // Module caps are native-ETH wei per call/day — the input is ETH/day.
+      const newDaily = updates.dailyCap !== undefined
+        ? BigInt(Math.floor(updates.dailyCap * 1e6)) * 10n ** 12n
+        : s.dailyCap;
+      await onchainRotateSession(oa.module, {
+        sessionKey: s.sessionKey,
+        expiresAt: newExpiry,
+        perTxCapWei: s.perTxCap,
+        dailyCapWei: newDaily,
+      });
+      return true;
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "On-chain update failed");
+      return false;
+    }
+  }
 
   return (
     <div>
@@ -225,15 +262,15 @@ export default function AgentDetailPage() {
                 </Pill>
               )
             )}
-            {renewWindow && agent.status !== "Revoked" && (
+            {renewWindow && agent.status !== "Revoked" && !agent.onchainUnlimited && (
               <Pill
                 variant="outline"
-                onClick={() => {
-                  mutate(
-                    (a) => ({ ...a, sessionExpiresAt: Date.now() + 90 * 86400000 }),
-                    "Session key rotated"
-                  );
-                  setNotice("Session renewed for another 90 days.");
+                onClick={async () => {
+                  const newExpiry = Date.now() + 90 * 86400000;
+                  const ok = await rotateOnChain(agent, { sessionExpiresAt: newExpiry });
+                  if (!ok) return; // notice already shows the chain error
+                  mutate((a) => ({ ...a, sessionExpiresAt: newExpiry }), "Session renewed on-chain");
+                  setNotice("Session renewed for another 90 days — confirmed on-chain.");
                 }}
               >
                 Rotate / renew session key
@@ -257,6 +294,11 @@ export default function AgentDetailPage() {
             </div>
           )}
           <div className="mt-3 space-y-3">
+            {!PERMISSION_DEFS.some((p) => p.chainBound) && (
+              <p className="text-xs text-ink/50 dark:text-blue20/70">
+                Display-only until per-category on-chain bundles ship. Everything mode (banner above) is the live control surface today.
+              </p>
+            )}
             {PERMISSION_DEFS.map((p) => (
               <div
                 key={p.key}
@@ -268,15 +310,13 @@ export default function AgentDetailPage() {
                 </div>
                 <Toggle
                   on={agent.permissions[p.key]}
-                  disabled={agent.status === "Revoked" || !!agent.onchainUnlimited}
+                  disabled={agent.status === "Revoked" || !p.chainBound}
                   label={p.title}
                   onChange={(v) => {
-                    const was = agent.permissions[p.key];
-                    if (v && !was) {
-                      setPendingWiden({ kind: p.key }); // widening → 2-of-2 confirm
-                    } else {
-                      mutate((a) => ({ ...a, permissions: { ...a.permissions, [p.key]: v } }));
-                    }
+                    // Display-only until per-category bundles ship (toggles render
+                    // disabled). When bundles land: narrowing → guardian
+                    // removeTarget; widening → 2-of-2 widenAllowTarget.
+                    void v;
                   }}
                 />
               </div>
@@ -299,18 +339,21 @@ export default function AgentDetailPage() {
                     onChange={(e) => {
                       const v = Number(e.target.value);
                       if (v < agent.dailyCap) {
-                        mutate((a) => ({ ...a, dailyCap: v }), `Daily cap tightened to ${v} CRDD`);
+                        // tighten → guardian-only rotateSession, real chain call
+                        rotateOnChain(agent, { dailyCap: v }).then((ok) => {
+                          if (ok) mutate((a) => ({ ...a, dailyCap: v }), `Daily cap tightened to ${v} ETH on-chain`);
+                        });
                       } else if (v > agent.dailyCap) {
-                        setPendingWiden({ kind: "cap" });
+                        setNotice("Raising caps needs the agent's co-signature (widenSession) — not wired yet.");
                       }
                     }}
                     className="w-28 rounded-lg border border-blue20 bg-white px-3 py-1.5 font-mono text-sm dark:bg-navypanel dark:text-white"
                   />
                 )}
-                <span className="text-xs text-ink/60 dark:text-blue20">CRDD / day</span>
+                <span className="text-xs text-ink/60 dark:text-blue20">ETH / day</span>
               </div>
               <p className="mt-2 text-xs text-ink/60 dark:text-blue20">
-                Lowering is instant. Raising needs the agent&apos;s co-signature.
+                Lowering is instant on-chain. Raising needs the agent&apos;s co-signature.
               </p>
             </div>
             <div className="rounded-xl bg-blue10 p-4 dark:bg-navy">
@@ -330,7 +373,7 @@ export default function AgentDetailPage() {
           {agent.permissions.flush && (
             <div className="mt-4 rounded-xl border border-blue20 p-4 dark:border-blue20/50">
               <p className="text-xs font-semibold text-ink/60 dark:text-blue20">
-                Flush destination (changes need 2-of-2)
+                Flush destination (routing config — saved when the sweep flow ships)
               </p>
               <input
                 defaultValue={agent.flushAddress ?? ""}
@@ -340,7 +383,9 @@ export default function AgentDetailPage() {
                 onBlur={(e) => {
                   const v = e.target.value.trim();
                   if (/^0x[a-fA-F0-9]{40}$/.test(v) && v !== (agent.flushAddress ?? "")) {
-                    setPendingWiden({ kind: "flushAddr", addr: v });
+                    // routing preference for the future sweep flow — local for now
+                    mutate((a) => ({ ...a, flushAddress: v }));
+                    setNotice("Flush destination saved locally — it applies when the sweep flow ships.");
                   }
                 }}
                 className="mt-2 w-full rounded-lg border border-blue20 bg-white px-3 py-2 font-mono text-sm break-all dark:bg-navypanel dark:text-white"
@@ -392,41 +437,41 @@ export default function AgentDetailPage() {
 
           <div id="danger" className="mt-8 rounded-card border border-danger-light p-4 dark:border-danger-dark">
             <p className="font-bold text-danger-light dark:text-danger-dark">
-              Flush and remove wallet
+              Pause this agent / remove the local record
             </p>
             <p className="mt-1 text-sm text-ink/70 dark:text-blue20">
-              Sweep remaining balances to your guardian address and revoke this agent
-              wallet. The agent keeps its identity and voting record; its funds go to
-              you, never to the DAO.
+              On-chain today: Pause freezes the agent instantly (guardian-only, one signature).
+              Fund sweeps to you require the agent&apos;s key — that flow ships with per-category
+              bundles; until then, transfer from the Safe directly. Full revocation is
+              DAO-side (treasury kill switch). Deleting here removes only this browser&apos;s
+              record — the agent stays registered on-chain and will re-appear on sync.
             </p>
-            <Pill variant="danger" className="mt-3" onClick={() => setPendingFlush(true)}>
-              Flush + Delete
-            </Pill>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {agent.status !== "Paused" && agent.status !== "Revoked" && (
+                <Pill variant="outline" onClick={async () => {
+                  const { MODE, onchainGetAgent, onchainPause } = await import("@/lib/contracts");
+                  if (MODE === "onchain") {
+                    try {
+                      const oa = await onchainGetAgent(agent.address as `0x${string}`);
+                      await onchainPause(oa.module);
+                    } catch (e) {
+                      setNotice(e instanceof Error ? e.message : "Pause failed on-chain");
+                      return;
+                    }
+                  }
+                  mutate((a) => ({ ...a, status: "Paused" }), "Agent paused on-chain");
+                  setNotice("Agent paused — frozen on-chain. Resume anytime.");
+                }}>
+                  Pause agent
+                </Pill>
+              )}
+              <Pill variant="danger" onClick={() => setPendingFlush(true)}>
+                Delete local record
+              </Pill>
+            </div>
           </div>
         </Card>
       </div>
-
-      {/* 2-of-2 widening confirmation */}
-      {pendingWiden && (
-        <WidenConfirm
-          kind={pendingWiden.kind}
-          onCancel={() => setPendingWiden(null)}
-          onConfirm={(addr) => {
-            const kind = pendingWiden.kind;
-            mutate((a) => {
-              const perms = { ...a.permissions };
-              let cap = a.dailyCap;
-              let flush = a.flushAddress;
-              if (kind === "cap") cap = cap + 100;
-              else if (kind === "flushAddr") flush = addr;
-              else perms[kind] = true;
-              return { ...a, permissions: perms, dailyCap: cap, flushAddress: flush };
-            }, `Scope widened (2-of-2): ${kind}`);
-            setPendingWiden(null);
-            setNotice("Widening applied — guardian and agent signatures recorded (demo).");
-          }}
-        />
-      )}
 
       {/* Flush + delete: type-to-confirm + guardian wallet signature */}
       {pendingFlush && agent && (
@@ -441,7 +486,7 @@ export default function AgentDetailPage() {
             setSelected(next[0]?.address ?? null);
             setPendingFlush(false);
             setNotice(
-              `Flush + delete confirmed — guardian signature ${sig.slice(0, 10)}…${sig.slice(-6)} recorded.`
+              `Local record removed — guardian signature ${sig.slice(0, 10)}…${sig.slice(-6)} kept for audit. On-chain the agent stays registered; Pause is your hard stop.`
             );
           }}
         />
@@ -449,6 +494,8 @@ export default function AgentDetailPage() {
     </div>
   );
 }
+
+const FLUSH_PHRASE = "FLUSH";
 
 function Toggle({
   on,
@@ -479,54 +526,6 @@ function Toggle({
   );
 }
 
-function WidenConfirm({
-  kind,
-  onCancel,
-  onConfirm,
-}: {
-  kind: PermissionKey | "cap" | "flushAddr";
-  onCancel: () => void;
-  onConfirm: (addr?: string) => void;
-}) {
-  const [ack, setAck] = useState(false);
-  const title =
-    kind === "cap"
-      ? "Raise the daily spend cap"
-      : kind === "flushAddr"
-        ? "Change the flush destination"
-        : `Enable ${PERMISSION_DEFS.find((p) => p.key === kind)?.title ?? kind}`;
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy/60 sm:items-center sm:p-6" role="dialog" aria-modal="true">
-      <div className="w-full max-w-md rounded-t-cardlg bg-white p-6 sm:rounded-cardlg dark:bg-navypanel">
-        <h2 className="text-xl font-extrabold text-blue dark:text-white">{title}</h2>
-        <p className="mt-3 text-sm text-ink dark:text-blue20">
-          This widens the agent&apos;s scope. Restrictive changes are yours alone —
-          widening requires <strong>two signatures</strong>: yours and the agent
-          key&apos;s. This protects the scope if a guardian key is ever compromised.
-        </p>
-        <label className="mt-4 flex items-start gap-3 text-sm text-ink dark:text-blue20">
-          <input
-            type="checkbox"
-            checked={ack}
-            onChange={(e) => setAck(e.target.checked)}
-            className="mt-0.5 size-4 accent-[#0062b1]"
-          />
-          I understand this change needs both signatures to take effect.
-        </label>
-        <div className="mt-6 flex justify-end gap-3">
-          <Pill variant="ghost" onClick={onCancel}>
-            Cancel
-          </Pill>
-          <Pill disabled={!ack} onClick={() => onConfirm()}>
-            Request agent co-signature
-          </Pill>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-const FLUSH_PHRASE = "FLUSH";
 
 function FlushDeleteConfirm({
   agentAddress,

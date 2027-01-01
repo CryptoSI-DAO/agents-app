@@ -253,7 +253,7 @@ function PayInner() {
         chains,
         status: "Active",
         permissions: perms,
-        dailyCap: 500,
+        dailyCap: 0.5, // ETH/day mirror of the module default (500_000_000_000_000_000 wei)
         sessionExpiresAt: now + 90 * 86400000,
         createdAt: now,
         balances: { crdd: 0, eth: 0, usdc: 0 },
